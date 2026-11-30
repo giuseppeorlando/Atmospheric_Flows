@@ -41,8 +41,9 @@ namespace Rotation {
    * - R1: the Coriolis force at the current stage is treated through the fixed point loop;
    * - R2: the Coriolis force at the current stage is included in the linear system for the pressure
    *       through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}, with beta = a_tilde*dt/Ro (see inverse_rotation_term).
-   *       Moreover, also the gravity term of the energy equation at the current stage is included
-   *       in the linear system for the pressure. Since the Coriolis force acts on u - u_bar, the momentum
+   *       Moreover, also the work of the gravity and of the Coriolis force in the energy equation at the current
+   *       stage is included in the linear system for the pressure (since u.(k x u) = 0, the work of the Coriolis force
+   *       reduces to (1/Ro)*rho*u.(k x u_bar), which is linear in u). Since the Coriolis force acts on u - u_bar, the momentum
    *       equation at the current stage reads
    *         rho*u + a_tilde*dt*(1/Ro)*rho*(k x u) = rhs + a_tilde*dt*(1/Ro)*rho*(k x u_bar),
    *       i.e. only the part acting on u is treated implicitly, whereas the known contribution

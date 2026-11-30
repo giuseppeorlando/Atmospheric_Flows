@@ -1839,7 +1839,7 @@ namespace Atmospheric_Flow {
           // Add last contribution of the work of the Coriolis force. For the R1 formulation, the current velocity
           // is taken from the fixed point loop. For the R2 formulation, this contribution is included in the linear
           // system for the pressure together with the gravity term (it is linear in the current velocity,
-          // since u.(k x u) = 0, so that the work reduces to -(1/Ro)*rho*u.(k x u_bar))
+          // since u.(k x u) = 0, so that the work reduces to (1/Ro)*rho*u.(k x u_bar))
           if(rotation == Rotation::Formulation::R1) {
             rotation_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                              (Ma2*scalar_product(u_fixed_s,
@@ -2425,8 +2425,9 @@ namespace Atmospheric_Flow {
 
   // Assemble cell term for the contribution due to gravity in the energy equation. For the R2 formulation
   // of the rotation term, the work of the Coriolis force at the current stage is also included.
-  // Since u.(k x u) = 0, the work of the Coriolis force acting on u - u_bar reduces to -(1/Ro)*rho*u.(k x u_bar),
-  // which is linear in the current velocity
+  // Since u.(k x u) = 0, the work of the Coriolis force acting on u - u_bar reduces to (1/Ro)*rho*u.(k x u_bar),
+  // which is linear in the current velocity. As for the gravity, whose work is -(Ma^2/Fr^2)*rho*w, the work
+  // is moved to the left-hand side and, therefore, it appears with changed sign
   //
   template<unsigned dim,
            unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
@@ -2468,12 +2469,12 @@ namespace Atmospheric_Flow {
         const auto& rho_for_fixed_q = phi_rho_for_fixed.get_value(q);
         const auto& u_q             = phi_src.get_value(q);
 
-        auto work = Ma2_ov_Fr2*rho_for_fixed_q*u_q[EquationData::n_comp_u - 1];
+        auto minus_work = Ma2_ov_Fr2*rho_for_fixed_q*u_q[EquationData::n_comp_u - 1];
         if(rotation == Rotation::Formulation::R2) {
-          work -= Ma2*scalar_product(u_q, Rotation::coriolis_term(rho_for_fixed_q, phi_u_bar.get_value(q), inv_Ro));
+          minus_work -= Ma2*scalar_product(u_q, Rotation::coriolis_term(rho_for_fixed_q, phi_u_bar.get_value(q), inv_Ro));
         }
 
-        phi.submit_value(a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*work, q);
+        phi.submit_value(a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*minus_work, q);
       }
 
       phi.integrate_scatter(EvaluationFlags::values, dst);
