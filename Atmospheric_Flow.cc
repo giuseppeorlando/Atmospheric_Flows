@@ -939,8 +939,8 @@ void EulerSolver<dim>::pressure_fixed_point() {
   // Conclude computation of rhs for pressure fixed point
   rhs_pres.add(static_cast<Number>(-1.0), rhs_pres_precomputed);
 
-  // For the R2 formulation of the rotation term, also the gravity term of the energy equation
-  // at the current stage is included in the linear system
+  // For the R2 formulation of the rotation term, also the work of the gravity and of the Coriolis force
+  // in the energy equation at the current stage is included in the linear system
   if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R2) {
     euler_matrix.vmult_gravity(rhs_pres_precomputed, rhs_u_precomputed);
     rhs_pres.add(static_cast<Number>(-1.0), rhs_pres_precomputed);

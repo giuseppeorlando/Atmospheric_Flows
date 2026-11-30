@@ -180,8 +180,8 @@ namespace Atmospheric_Flow {
     void vmult_enthalpy(Vec& dst, const Vec& src) const;
 
     /**
-     * Action of matrix 'Mg', i.e. gravity term at the current stage of the energy equation
-     * (only for the R2 formulation of the rotation term)
+     * Action of matrix 'Mg', i.e. work of the gravity and of the Coriolis force at the current stage
+     * of the energy equation (only for the R2 formulation of the rotation term)
      * @return dst destination vector
      * @param src velocity to which apply the 'gravity' operator in energy equation
      */
@@ -507,7 +507,7 @@ namespace Atmospheric_Flow {
 
     // Assembler function for the 'Mg' matrix
     /**
-     * Assemble matrix cell contribution 'gravity' operator energy equation
+     * Assemble matrix cell contribution 'gravity' operator energy equation (work of the gravity and of the Coriolis force)
      * @param data matrix-free infrastructure with all data
      * @return dst destination vector
      * @param src vector to which aply the operator
@@ -1836,9 +1836,11 @@ namespace Atmospheric_Flow {
                             (Ma2_ov_Fr2*rho_for_fixed_s*u_fixed_s[EquationData::n_comp_u - 1]);
           }
 
-          // Add last contribution of the work of the Coriolis force, with the current velocity
-          // taken from the fixed point loop (for both formulations of the rotation term)
-          if(rotation != Rotation::Formulation::none) {
+          // Add last contribution of the work of the Coriolis force. For the R1 formulation, the current velocity
+          // is taken from the fixed point loop. For the R2 formulation, this contribution is included in the linear
+          // system for the pressure together with the gravity term (it is linear in the current velocity,
+          // since u.(k x u) = 0, so that the work reduces to -(1/Ro)*rho*u.(k x u_bar))
+          if(rotation == Rotation::Formulation::R1) {
             rotation_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                              (Ma2*scalar_product(u_fixed_s,
                                                  Rotation::coriolis_term(rho_for_fixed_s, u_fixed_s - phi_u_bar.get_value(q), inv_Ro)));
@@ -2348,8 +2350,8 @@ namespace Atmospheric_Flow {
 
         dst.add(static_cast<Number>(-1.0), tmp_3);
 
-        // For the R2 formulation of the rotation term, also the gravity term
-        // of the energy equation at the current stage is included
+        // For the R2 formulation of the rotation term, also the work of the gravity and of the Coriolis force
+        // in the energy equation at the current stage is included
         if(rotation == Rotation::Formulation::R2) {
           Vec tmp_4;
           this->data->initialize_dof_vector(tmp_4, EquationData::P_INDEX_DOF);
@@ -2421,7 +2423,10 @@ namespace Atmospheric_Flow {
   }
 
 
-  // Assemble cell term for the contribution due to gravity in the energy equation
+  // Assemble cell term for the contribution due to gravity in the energy equation. For the R2 formulation
+  // of the rotation term, the work of the Coriolis force at the current stage is also included.
+  // Since u.(k x u) = 0, the work of the Coriolis force acting on u - u_bar reduces to -(1/Ro)*rho*u.(k x u_bar),
+  // which is linear in the current velocity
   //
   template<unsigned dim,
            unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
@@ -2441,6 +2446,7 @@ namespace Atmospheric_Flow {
     FEEvaluation_pres phi(data, EquationData::P_INDEX_DOF);
     FEEvaluation_u    phi_src(data, EquationData::U_INDEX_DOF);
     FEEvaluation_rho  phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF);
+    FEEvaluation_u    phi_u_bar(data, EquationData::U_INDEX_DOF);
 
     // Loop over all cells
     for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
@@ -2450,12 +2456,24 @@ namespace Atmospheric_Flow {
       phi_src.reinit(cell);
       phi_src.gather_evaluate(src, EvaluationFlags::values);
 
+      if(rotation == Rotation::Formulation::R2) {
+        phi_u_bar.reinit(cell);
+        phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+      }
+
       phi.reinit(cell);
 
       // Loop over all quadrature points
       for(const unsigned q : phi.quadrature_point_indices()) {
-        phi.submit_value(a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                         (Ma2_ov_Fr2*phi_rho_for_fixed.get_value(q)*phi_src.get_value(q)[EquationData::n_comp_u - 1]), q);
+        const auto& rho_for_fixed_q = phi_rho_for_fixed.get_value(q);
+        const auto& u_q             = phi_src.get_value(q);
+
+        auto work = Ma2_ov_Fr2*rho_for_fixed_q*u_q[EquationData::n_comp_u - 1];
+        if(rotation == Rotation::Formulation::R2) {
+          work -= Ma2*scalar_product(u_q, Rotation::coriolis_term(rho_for_fixed_q, phi_u_bar.get_value(q), inv_Ro));
+        }
+
+        phi.submit_value(a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*work, q);
       }
 
       phi.integrate_scatter(EvaluationFlags::values, dst);
