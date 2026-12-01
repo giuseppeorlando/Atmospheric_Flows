@@ -6,7 +6,7 @@ subsection Physical data
   set ac = 100000.0  # Semi-width of the perturbation
 
   set background = isothermal # Type of background state ('isothermal' or 'constant N')
-  set u_bar = 0.0      # Background horizontal velocity
-  set p_bar = 100000.0 # Background pressure (z = 0)
-  set T_bar = 250.0    # Background temperature (constant)
+  set u_bar      = 0.0        # Background horizontal velocity
+  set p_bar      = 100000.0   # Background pressure (z = 0)
+  set T_bar      = 250.0      # Background temperature (constant)
 end
