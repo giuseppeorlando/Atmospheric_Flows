@@ -605,8 +605,12 @@ void EulerSolver<dim>::setup_dofs() {
         << "Ma        = " << Ma
         << std::endl
         << "Fr        = " << euler_matrix.get_Froude()
-        << std::endl
         << std::endl;
+  if(euler_matrix.get_rotation_formulation() != Rotation::Formulation::none) {
+    pcout << "Ro        = " << euler_matrix.get_Rossby()
+          << std::endl;
+  }
+  pcout << std::endl;
 
   // Set additional data to check which variables neeed to be updated
   typename MatrixFree<dim, Number>::AdditionalData additional_data;
@@ -784,6 +788,9 @@ void EulerSolver<dim>::setup_dofs() {
   VectorTools::interpolate(mapping, dof_handler_pressure, tc->background_pressure(), pres_bar);
   VectorTools::interpolate(mapping, dof_handler_density, tc->background_density(), rho_bar);
 
+  // The Coriolis force acts on the velocity relative to the background velocity
+  euler_matrix.set_background_velocity(u_bar);
+
   // Compute damping layer vectors (if meaningful)
   if(tc->has_mountain_data) {
     dt_tau_u->scale(u_bar);
@@ -891,7 +898,8 @@ void EulerSolver<dim>::update_density() {
 // @sect{<code>EulerSolver::pressure_fixed_point</code>}
 
 // Auxiliary routine to compute the rhs of the pressure equation
-// (contribution that does not change during the fixed point loop)
+// (contribution that does not change during the fixed point loop, except
+// for the R1 formulation of the rotation term, see perform_fixed_point_loop)
 //
 template<unsigned dim>
 void EulerSolver<dim>::precompute_rhs_pressure() {
@@ -910,11 +918,19 @@ void EulerSolver<dim>::precompute_rhs_pressure() {
   vectors_rhs_momentum_equation.push_back(rho_prime_s[IMEX_stage - 1]);
   vectors_rhs_momentum_equation.push_back(rho_bar);
   vectors_rhs_momentum_equation.push_back(u_bar);
+  if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R1) {
+    vectors_rhs_momentum_equation.push_back(u_prime_fixed);
+  }
 
   euler_matrix.vmult_rhs_momentum(rhs_momentum, vectors_rhs_momentum_equation);
 
-  // 'Solve' to compute first contribution to rhs
+  // 'Solve' to compute first contribution to rhs. For the R2 formulation of the rotation term,
+  // the Coriolis force at the current stage is included through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}
   euler_matrix.vmult(rhs_u_prime_precomputed, rhs_momentum);
+  if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R2) {
+    const Vec rhs_u_prime_precomputed_no_rotation(rhs_u_prime_precomputed);
+    euler_matrix.vmult_inverse_rotation(rhs_u_prime_precomputed, rhs_u_prime_precomputed_no_rotation);
+  }
 }
 
 // This implements a step of the fixed point procedure for the computation of the pressure
@@ -951,6 +967,13 @@ void EulerSolver<dim>::pressure_fixed_point() {
   // Conclude computation of rhs for pressure fixed point
   rhs_pres.add(static_cast<Number>(-1.0), rhs_pres_precomputed);
 
+  // For the R2 formulation of the rotation term, also the work of the gravity and of the Coriolis force
+  // in the energy equation at the current stage is included in the linear system
+  if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R2) {
+    euler_matrix.vmult_gravity(rhs_pres_precomputed, rhs_u_prime_precomputed);
+    rhs_pres.add(static_cast<Number>(-1.0), rhs_pres_precomputed);
+  }
+
   // Jacobi preconditioner for this system
   PreconditionJacobi<MatrixType> preconditioner_Jacobi;
   euler_matrix.compute_diagonal();
@@ -969,12 +992,20 @@ void EulerSolver<dim>::pressure_fixed_point() {
 //
 template<unsigned dim>
 unsigned EulerSolver<dim>::perform_fixed_point_loop() {
-  // Compute the contribution to the rhs that never changes
-  precompute_rhs_pressure();
+  // Compute the contribution to the rhs that never changes. For the R1 formulation of the rotation term,
+  // this contribution depends on the current velocity and, therefore, it is recomputed at each iteration
+  const bool rhs_momentum_changes = (euler_matrix.get_rotation_formulation() == Rotation::Formulation::R1);
+  if(!rhs_momentum_changes) {
+    precompute_rhs_pressure();
+  }
 
   // Perform the fixed point loop
   unsigned iter;
   for(iter = 0; iter < 100; ++iter) {
+    if(rhs_momentum_changes) {
+      precompute_rhs_pressure();
+    }
+
     dpres_fixed.equ(static_cast<Number>(1.0), pres_fixed),
     pressure_fixed_point();
     update_velocity();
@@ -1028,9 +1059,14 @@ void EulerSolver<dim>::update_velocity() {
     euler_matrix.vmult_rhs_momentum(rhs_u_prime, vectors_rhs_momentum_equation);
   }
 
-  // 'Solve' the system for the velocity
+  // 'Solve' the system for the velocity. For the R2 formulation of the rotation term,
+  // the Coriolis force at the current stage is included through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}
   if(IMEX_stage <= n_stages) {
     euler_matrix.vmult(u_prime_fixed, rhs_u_prime);
+    if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R2) {
+      const Vec u_prime_fixed_no_rotation(u_prime_fixed);
+      euler_matrix.vmult_inverse_rotation(u_prime_fixed, u_prime_fixed_no_rotation);
+    }
   }
   else {
     euler_matrix.vmult(u_prime_s.back(), rhs_u_prime);
