@@ -26,6 +26,8 @@
 // Include headers related to the problem of interest
 #include "include/io/runtime_parameters.h"
 #include "include/equation_data.h"
+#include "include/physics/vertical_slice.h"
+#include "include/physics/rotation.h"
 #include "include/space_discretization/numerical_flux/Rusanov_flux.h"
 #include "include/time_integrator/runge_kutta.h"
 
@@ -83,6 +85,27 @@ namespace Atmospheric_Flow {
     Number get_Froude() const;
 
     /**
+     * Getter of Rossby number. This is useful for debugging information
+     * @return Ro Rossby number
+     */
+    inline DEAL_II_ALWAYS_INLINE
+    Number get_Rossby() const;
+
+    /**
+     * Getter of the formulation of the rotation term
+     * @return rotation formulation of the rotation term
+     */
+    inline DEAL_II_ALWAYS_INLINE
+    Rotation::Formulation get_rotation_formulation() const;
+
+    /**
+     * Getter of the flag for the Coriolis force
+     * @return true if the Coriolis force is included
+     */
+    inline DEAL_II_ALWAYS_INLINE
+    bool has_coriolis_force() const;
+
+    /**
      * Setter of the current IMEX stage
      * @param current IMEX stage
      */
@@ -116,6 +139,13 @@ namespace Atmospheric_Flow {
      * @param src current pressure
      */
     void set_pres_fixed(const Vec& src);
+
+    /**
+     * Setter of the background velocity. The Coriolis force acts on the velocity
+     * relative to the background velocity (only meaningful in presence of rotation)
+     * @param src background velocity
+     */
+    void set_background_velocity(const Vec& src);
 
     // Auxiliary routines to compute the rhs
     /**
@@ -157,6 +187,22 @@ namespace Atmospheric_Flow {
     void vmult_enthalpy(Vec& dst, const Vec& src) const;
 
     /**
+     * Action of matrix 'Mg', i.e. work of the gravity and of the Coriolis force at the current stage
+     * of the energy equation (only for the R2 formulation of the rotation term)
+     * @return dst destination vector
+     * @param src velocity to which apply the 'gravity' operator in energy equation
+     */
+    void vmult_gravity(Vec& dst, const Vec& src) const;
+
+    /**
+     * Action of (I + beta J)^{-1}, so that (A + R)^{-1} = (I + beta J)^{-1} A^{-1}, with 'R' the matrix
+     * associated to the Coriolis force at the current stage (only for the R2 formulation of the rotation term)
+     * @return dst destination vector
+     * @param src vector to which apply the operator
+     */
+    void vmult_inverse_rotation(Vec& dst, const Vec& src) const;
+
+    /**
      * Overriden function to compute the diagonal for several (possible) preconditioners
      */
     virtual void compute_diagonal() override;
@@ -164,19 +210,24 @@ namespace Atmospheric_Flow {
   protected:
     // Define typedef for sake of readability and convenience
     using FEEvaluation_rho  = FEEvaluation<dim, fe_degree_rho, n_q_points_1d, 1, Number>;
-    using FEEvaluation_u    = FEEvaluation<dim, fe_degree_u, n_q_points_1d, dim, Number>;
+    using FEEvaluation_u    = FEEvaluation<dim, fe_degree_u, n_q_points_1d, EquationData::n_comp_u, Number>;
     using FEEvaluation_pres = FEEvaluation<dim, fe_degree_p, n_q_points_1d, 1, Number>;
 
     using FEFaceEvaluation_rho  = FEFaceEvaluation<dim, fe_degree_rho, n_q_points_1d, 1, Number>;
-    using FEFaceEvaluation_u    = FEFaceEvaluation<dim, fe_degree_u, n_q_points_1d, dim, Number>;
+    using FEFaceEvaluation_u    = FEFaceEvaluation<dim, fe_degree_u, n_q_points_1d, EquationData::n_comp_u, Number>;
     using FEFaceEvaluation_pres = FEFaceEvaluation<dim, fe_degree_p, n_q_points_1d, 1, Number>;
 
     using FEFaceEvaluation_rho_boundary  = FEFaceEvaluation<dim, fe_degree_rho, n_q_points_1d_boundary, 1, Number>;
-    using FEFaceEvaluation_u_boundary    = FEFaceEvaluation<dim, fe_degree_u, n_q_points_1d_boundary, dim, Number>;
+    using FEFaceEvaluation_u_boundary    = FEFaceEvaluation<dim, fe_degree_u, n_q_points_1d_boundary, EquationData::n_comp_u, Number>;
     using FEFaceEvaluation_pres_boundary = FEFaceEvaluation<dim, fe_degree_p, n_q_points_1d_boundary, 1, Number>;
 
     Number Ma; /*!< Mach number */
     Number Fr; /*!< Froude number */
+    Number Ro; /*!< Rossby number */
+
+    Rotation::Formulation rotation; /*!< Formulation of the rotation term */
+    bool                  coriolis_force; /*!< Flag for the Coriolis force (false without rotation, so that,
+                                               e.g., R2 treats only the work of gravity implicitly) */
 
     Number dt; /*!< Time step */
 
@@ -203,8 +254,10 @@ namespace Atmospheric_Flow {
     Vec rho_for_fixed,
         pres_fixed; // Auxiliary vectors for fixed point loop
 
+    Vec u_bar; /*!< Background velocity (only meaningful in presence of rotation) */
+
     // Auxiliary function for the numerical flux
-    NumericalFlux::RusanovFluxEuler<dim, VectorizedArray<Number>> num_flux;
+    NumericalFlux::RusanovFluxEuler<EquationData::n_comp_u, VectorizedArray<Number>> num_flux;
 
     Number Ma2;          /*!< Squared Mach number */
     Number inv_Ma2;      /*!< Inverse of squared Mach number */
@@ -213,11 +266,12 @@ namespace Atmospheric_Flow {
     Number gamma_m1;     /*!< gamma - 1 (gamma ratio specific heats) */
     Number inv_gamma_m1; /*!< Inverse gamma - 1 */
     Number inv_Gamma;    /*!< gamma/(gamma - 1) */
+    Number inv_Ro;       /*!< Inverse of Rossby number */
 
-    Tensor<1, dim, VectorizedArray<Number>> e_k; /*!< Unit normal vector along vertical direction */
-    Tensor<2, dim, VectorizedArray<Number>> identity; /*!< Identity tensor */
-    Tensor<1, dim, VectorizedArray<Number>> tmp_diagonal_velocity; /*!< Auxiliary vector to compute the diagonal
-                                                                        of the velocity matrix */
+    Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> e_k; /*!< Unit normal vector along vertical direction */
+    Tensor<2, EquationData::n_comp_u, VectorizedArray<Number>> identity; /*!< Identity tensor */
+    Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> tmp_diagonal_velocity; /*!< Auxiliary vector to compute the diagonal
+                                                                                           of the velocity matrix */
 
     // Assembler functions for the rhs related to the continuity equation. Here, and also in the following,
     // we distinguish between the contribution for cells, faces and boundary
@@ -460,6 +514,32 @@ namespace Atmospheric_Flow {
                                          const std::pair<unsigned, unsigned>& face_range) const {}
                                          // No flux, so no contribution from this function
 
+    // Assembler function for the 'Mg' matrix
+    /**
+     * Assemble matrix cell contribution 'gravity' operator energy equation (work of the gravity and of the Coriolis force)
+     * @param data matrix-free infrastructure with all data
+     * @return dst destination vector
+     * @param src vector to which aply the operator
+     * @param cell_range range of cells to be locally assembled
+     */
+    void assemble_cell_term_gravity(const MatrixFree<dim, Number>&       data,
+                                    Vec&                                 dst,
+                                    const Vec&                           src,
+                                    const std::pair<unsigned, unsigned>& cell_range) const;
+
+    // Assembler function for (I + beta J)^{-1}
+    /**
+     * Apply (I + beta J)^{-1} for each degree of freedom of the velocity
+     * @param data matrix-free infrastructure with all data
+     * @return dst destination vector
+     * @param src vector to which aply the operator
+     * @param cell_range range of cells to be locally assembled
+     */
+    void assemble_inverse_rotation(const MatrixFree<dim, Number>&       data,
+                                   Vec&                                 dst,
+                                   const Vec&                           src,
+                                   const std::pair<unsigned, unsigned>& cell_range) const;
+
     // Assembler function for the diagonal part of the elliptic operator
     // associated to the Schur complement for the pressure
     /**
@@ -492,23 +572,27 @@ namespace Atmospheric_Flow {
                 n_q_points_1d, n_q_points_1d_boundary,
                 Vec>::
   EULEROperator():
-    MatrixFreeOperators::Base<dim, Vec>(), Ma(), Fr(), dt(),
+    MatrixFreeOperators::Base<dim, Vec>(), Ma(), Fr(), Ro(),
+    rotation(Rotation::Formulation::none), coriolis_force(false), dt(),
     IMEX_stage(1), Euler_stage(1), num_flux(),
     Ma2(), inv_Ma2(), inv_Fr2(), Ma2_ov_Fr2(),
     gamma_m1(static_cast<Number>(EquationData::Cp_Cv) - static_cast<Number>(1.0)),
     inv_gamma_m1(static_cast<Number>(1.0)/gamma_m1),
-    inv_Gamma(static_cast<Number>(EquationData::Cp_Cv)*inv_gamma_m1)
+    inv_Gamma(static_cast<Number>(EquationData::Cp_Cv)*inv_gamma_m1),
+    inv_Ro()
     {
       // We create auxiliary vectors and tensors that will never change
       // independently on the stage, so we declare it once and for all
-      for(unsigned d = 0; d < dim - 1; ++d) {
+      // (see include/physics/vertical_slice.h for the relation between velocity components
+      // and directions of the mesh)
+      for(unsigned d = 0; d < EquationData::n_comp_u - 1; ++d) {
         e_k[d]                   = make_vectorized_array<Number>(0.0);
         identity[d][d]           = make_vectorized_array<Number>(1.0);
         tmp_diagonal_velocity[d] = make_vectorized_array<Number>(1.0);
       }
-      identity[dim - 1][dim - 1]     = make_vectorized_array<Number>(1.0);
-      e_k[dim - 1]                   = make_vectorized_array<Number>(1.0);
-      tmp_diagonal_velocity[dim - 1] = make_vectorized_array<Number>(1.0);
+      identity[EquationData::n_comp_u - 1][EquationData::n_comp_u - 1] = make_vectorized_array<Number>(1.0);
+      e_k[EquationData::n_comp_u - 1]                                  = make_vectorized_array<Number>(1.0);
+      tmp_diagonal_velocity[EquationData::n_comp_u - 1]                = make_vectorized_array<Number>(1.0);
     }
 
   // Constructor with runtime parameters storage
@@ -527,6 +611,9 @@ namespace Atmospheric_Flow {
     MatrixFreeOperators::Base<dim, Vec>(),
     Ma(static_cast<Number>(data.Mach)),
     Fr(static_cast<Number>(data.Froude)),
+    Ro(static_cast<Number>(data.Rossby)),
+    rotation(Rotation::string_to_formulation(data.rotation_formulation)),
+    coriolis_force(rotation != Rotation::Formulation::none && data.coriolis_force),
     dt(data.dt),
     n_stages(explicit_RK.get_n_stages()),
     IMEX_stage(1), Euler_stage(1), num_flux(Ma),
@@ -534,24 +621,31 @@ namespace Atmospheric_Flow {
     inv_Fr2(static_cast<Number>(1.0)/(Fr*Fr)), Ma2_ov_Fr2(Ma2*inv_Fr2),
     gamma_m1(static_cast<Number>(EquationData::Cp_Cv) - static_cast<Number>(1.0)),
     inv_gamma_m1(static_cast<Number>(1.0)/gamma_m1),
-    inv_Gamma(static_cast<Number>(EquationData::Cp_Cv)*inv_gamma_m1)
+    inv_Gamma(static_cast<Number>(EquationData::Cp_Cv)*inv_gamma_m1),
+    inv_Ro(coriolis_force ? static_cast<Number>(1.0)/Ro : static_cast<Number>(0.0))
     {
       // We create auxiliary vectors and tensors that will never change
       // independently on the stage, so we declare it once and for all
-      for(unsigned d = 0; d < dim - 1; ++d) {
+      // (see include/physics/vertical_slice.h for the relation between velocity components
+      // and directions of the mesh)
+      for(unsigned d = 0; d < EquationData::n_comp_u - 1; ++d) {
         e_k[d]                   = make_vectorized_array<Number>(0.0);
         identity[d][d]           = make_vectorized_array<Number>(1.0);
         tmp_diagonal_velocity[d] = make_vectorized_array<Number>(1.0);
       }
-      identity[dim - 1][dim - 1]     = make_vectorized_array<Number>(1.0);
-      e_k[dim - 1]                   = make_vectorized_array<Number>(1.0);
-      tmp_diagonal_velocity[dim - 1] = make_vectorized_array<Number>(1.0);
+      identity[EquationData::n_comp_u - 1][EquationData::n_comp_u - 1] = make_vectorized_array<Number>(1.0);
+      e_k[EquationData::n_comp_u - 1]                                  = make_vectorized_array<Number>(1.0);
+      tmp_diagonal_velocity[EquationData::n_comp_u - 1]                = make_vectorized_array<Number>(1.0);
 
       // Initialize the RK coefficients
       explicit_RK.get_coefficients(a, b);
       implicit_RK.get_coefficients(a_tilde, b_tilde);
 
       Assert(n_stages == implicit_RK.get_n_stages(), ExcInternalError());
+
+      // In presence of the Coriolis force, the Rossby number has to be strictly positive
+      AssertThrow(!coriolis_force || Ro > static_cast<Number>(0.0),
+                  ExcMessage("The Rossby number has to be positive in presence of rotation."));
     }
 
 
@@ -611,6 +705,57 @@ namespace Atmospheric_Flow {
                 Vec>::
   get_Froude() const {
     return Fr;
+  }
+
+  // Getter of Rossby number
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  inline DEAL_II_ALWAYS_INLINE
+  typename EULEROperator<dim,
+                         fe_degree_u, fe_degree_rho, fe_degree_p,
+                         n_q_points_1d, n_q_points_1d_boundary,
+                         Vec>::Number
+  EULEROperator<dim,
+                fe_degree_u, fe_degree_rho, fe_degree_p,
+                n_q_points_1d, n_q_points_1d_boundary,
+                Vec>::
+  get_Rossby() const {
+    return Ro;
+  }
+
+  // Getter of the formulation of the rotation term
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  inline DEAL_II_ALWAYS_INLINE
+  Rotation::Formulation
+  EULEROperator<dim,
+                fe_degree_u, fe_degree_rho, fe_degree_p,
+                n_q_points_1d, n_q_points_1d_boundary,
+                Vec>::
+  get_rotation_formulation() const {
+    return rotation;
+  }
+
+  // Getter of the flag for the Coriolis force
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  inline DEAL_II_ALWAYS_INLINE
+  bool
+  EULEROperator<dim,
+                fe_degree_u, fe_degree_rho, fe_degree_p,
+                n_q_points_1d, n_q_points_1d_boundary,
+                Vec>::
+  has_coriolis_force() const {
+    return coriolis_force;
   }
 
   // Setter of IMEX stage (this can be known only during the effective execution
@@ -698,6 +843,21 @@ namespace Atmospheric_Flow {
     pres_fixed.update_ghost_values();
   }
 
+  // Setter of background velocity (for the Coriolis force)
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  set_background_velocity(const Vec& src) {
+    u_bar = src;
+    u_bar.update_ghost_values();
+  }
+
 
   //////////////////////////////////////////////////////////////
   /*---- ASSEMBLING LINEAR AND BILINEAR FORMS FOR THE CONTINUITY EQUATION ---*/
@@ -752,7 +912,7 @@ namespace Atmospheric_Flow {
             const auto& rho_s = phi_rho[s - 1].get_value(q);
             const auto& u_s   = phi_u[s - 1].get_value(q);
 
-            flux += a[IMEX_stage - 1][s - 1]*dt*num_flux.physical_flux_continuity(rho_s, u_s);
+            flux += a[IMEX_stage - 1][s - 1]*dt*VerticalSlice::to_mesh_space<dim>(num_flux.physical_flux_continuity(rho_s, u_s));
           }
 
           phi.submit_value(rho_old, q);
@@ -795,7 +955,7 @@ namespace Atmospheric_Flow {
             const auto& rho_s = phi_rho[s - 1].get_value(q);
             const auto& u_s   = phi_u[s - 1].get_value(q);
 
-            flux += b[s - 1]*dt*(rho_s*u_s);
+            flux += b[s - 1]*dt*(rho_s*VerticalSlice::to_mesh_space<dim>(u_s));
           }
 
           phi.submit_value(rho_old, q);
@@ -844,8 +1004,8 @@ namespace Atmospheric_Flow {
 
         // Loop over quadrature points of each internal face
         for(const unsigned q : phi_m.quadrature_point_indices()) {
-          const auto& n_minus = phi_m.normal_vector(q); // Notice that the unit normal vector is the same from
-                                                        // 'both sides'
+          // Notice that the unit normal vector is the same from 'both sides'
+          const auto& n_minus = VerticalSlice::to_velocity_space<dim>(phi_m.normal_vector(q));
 
           // Compute the quantities at the previous stages
           VectorizedArray<Number> flux_num = make_vectorized_array<Number>(0.0);
@@ -898,7 +1058,7 @@ namespace Atmospheric_Flow {
 
         // Loop over all quadrature points
         for(const unsigned q : phi_m.quadrature_point_indices()) {
-          const auto& n_minus = phi_m.normal_vector(q);
+          const auto& n_minus = VerticalSlice::to_velocity_space<dim>(phi_m.normal_vector(q));
 
           // Compute the quantities at the previous stages
           VectorizedArray<Number> flux_num = make_vectorized_array<Number>(0.0);
@@ -1010,6 +1170,8 @@ namespace Atmospheric_Flow {
       std::vector<FEEvaluation_u>    phi_u(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
       std::vector<FEEvaluation_pres> phi_pres(IMEX_stage - 1, FEEvaluation_pres(data, EquationData::P_INDEX_DOF));
       std::vector<FEEvaluation_rho>  phi_rho(IMEX_stage, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
+      FEEvaluation_u                 phi_u_bar(data, EquationData::U_INDEX_DOF),
+                                     phi_u_fixed(data, EquationData::U_INDEX_DOF);
 
       // Loop over all cells
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
@@ -1024,6 +1186,17 @@ namespace Atmospheric_Flow {
         phi_rho.back().reinit(cell);
         phi_rho.back().gather_evaluate(src[3*(IMEX_stage - 1)], EvaluationFlags::values);
 
+        // Read the background velocity and, for the R1 formulation, the current velocity
+        // of the fixed point loop (only in presence of rotation)
+        if(rotation != Rotation::Formulation::none) {
+          phi_u_bar.reinit(cell);
+          phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+        }
+        if(rotation == Rotation::Formulation::R1) {
+          phi_u_fixed.reinit(cell);
+          phi_u_fixed.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
+        }
+
         phi.reinit(cell);
 
         // Loop over all quadrature points
@@ -1034,8 +1207,9 @@ namespace Atmospheric_Flow {
           const auto& u_old   = phi_u.front().get_value(q);
 
           // Compute the quantities at the previous stages
-          Tensor<2, dim, VectorizedArray<Number>> flux;
-          Tensor<1, dim, VectorizedArray<Number>> gravity_term;
+          Tensor<2, EquationData::n_comp_u, VectorizedArray<Number>> flux;
+          Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> gravity_term;
+          Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> rotation_term;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             const auto& u_s = phi_u[s - 1].get_value(q);
 
@@ -1047,14 +1221,32 @@ namespace Atmospheric_Flow {
                     a_tilde[IMEX_stage - 1][s - 1]*dt*(inv_Ma2*p_s_times_identity);
 
             gravity_term += a_tilde[IMEX_stage - 1][s - 1]*dt*(inv_Fr2*rho_s*e_k);
+
+            if(rotation != Rotation::Formulation::none) {
+              rotation_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
+                               Rotation::coriolis_term(rho_s, u_s - phi_u_bar.get_value(q), inv_Ro);
+            }
           }
 
           // Add last contribution of the gravity term (implicit treatment)
           const auto& rho_s = phi_rho.back().get_value(q);
           gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*(inv_Fr2*rho_s*e_k);
 
-          phi.submit_value(rho_old*u_old - gravity_term, q);
-          phi.submit_gradient(flux, q);
+          // Add last contribution of the rotation term. For the R1 formulation, the current velocity
+          // is taken from the fixed point loop. For the R2 formulation, the part acting on the current velocity
+          // is included in the linear system for the pressure, whereas the known contribution of the
+          // background velocity is added here
+          if(rotation == Rotation::Formulation::R1) {
+            rotation_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                             Rotation::coriolis_term(rho_s, phi_u_fixed.get_value(q) - phi_u_bar.get_value(q), inv_Ro);
+          }
+          else if(rotation == Rotation::Formulation::R2) {
+            rotation_term -= a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                             Rotation::coriolis_term(rho_s, phi_u_bar.get_value(q), inv_Ro);
+          }
+
+          phi.submit_value(rho_old*u_old - gravity_term - rotation_term, q);
+          phi.submit_gradient(VerticalSlice::to_mesh_space<dim>(flux), q);
         }
 
         phi.integrate_scatter(EvaluationFlags::values | EvaluationFlags::gradients, dst);
@@ -1067,6 +1259,7 @@ namespace Atmospheric_Flow {
       std::vector<FEEvaluation_u>    phi_u(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
       std::vector<FEEvaluation_pres> phi_pres(IMEX_stage - 1, FEEvaluation_pres(data, EquationData::P_INDEX_DOF));
       std::vector<FEEvaluation_rho>  phi_rho(IMEX_stage - 1, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
+      FEEvaluation_u                 phi_u_bar(data, EquationData::U_INDEX_DOF);
 
       // Loop over all cells
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
@@ -1079,6 +1272,12 @@ namespace Atmospheric_Flow {
           phi_pres[s - 1].gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
         }
 
+        // Read the background velocity (only in presence of rotation)
+        if(rotation != Rotation::Formulation::none) {
+          phi_u_bar.reinit(cell);
+          phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+        }
+
         phi.reinit(cell);
 
         // Loop over all quadrature points
@@ -1089,8 +1288,9 @@ namespace Atmospheric_Flow {
           const auto& u_old   = phi_u.front().get_value(q);
 
           // Compute the quantities at the previous stages
-          Tensor<2, dim, VectorizedArray<Number>> flux;
-          Tensor<1, dim, VectorizedArray<Number>> gravity_term;
+          Tensor<2, EquationData::n_comp_u, VectorizedArray<Number>> flux;
+          Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> gravity_term;
+          Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> rotation_term;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             const auto& u_s = phi_u[s - 1].get_value(q);
 
@@ -1102,10 +1302,15 @@ namespace Atmospheric_Flow {
                     b_tilde[s - 1]*dt*(inv_Ma2*p_s_times_identity);
 
             gravity_term += b_tilde[s - 1]*dt*(inv_Fr2*rho_s*e_k);
+
+            if(rotation != Rotation::Formulation::none) {
+              rotation_term += b_tilde[s - 1]*dt*
+                               Rotation::coriolis_term(rho_s, u_s - phi_u_bar.get_value(q), inv_Ro);
+            }
           }
 
-          phi.submit_value(rho_old*u_old - gravity_term, q);
-          phi.submit_gradient(flux, q);
+          phi.submit_value(rho_old*u_old - gravity_term - rotation_term, q);
+          phi.submit_gradient(VerticalSlice::to_mesh_space<dim>(flux), q);
         }
 
         phi.integrate_scatter(EvaluationFlags::values | EvaluationFlags::gradients, dst);
@@ -1152,10 +1357,10 @@ namespace Atmospheric_Flow {
 
         // Loop over all quadrature points
         for(const unsigned q : phi_m.quadrature_point_indices()) {
-          const auto& n_minus = phi_m.normal_vector(q);
+          const auto& n_minus = VerticalSlice::to_velocity_space<dim>(phi_m.normal_vector(q));
 
           // Compute the quantities at the previous stages
-          Tensor<1, dim, VectorizedArray<Number>> flux_num;
+          Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> flux_num;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             // Retrieve the useful fields
             phi_rho_m.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
@@ -1217,10 +1422,10 @@ namespace Atmospheric_Flow {
 
         // Loop over all quadrature points
         for(const unsigned q : phi_m.quadrature_point_indices()) {
-          const auto& n_minus = phi_m.normal_vector(q);
+          const auto& n_minus = VerticalSlice::to_velocity_space<dim>(phi_m.normal_vector(q));
 
           // Compute the quantities at the previous stages
-          Tensor<1, dim, VectorizedArray<Number>> flux_num;
+          Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> flux_num;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             // Retrieve the useful fields
             phi_rho_m.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
@@ -1286,10 +1491,10 @@ namespace Atmospheric_Flow {
 
         // Loop over all quadrature points
         for(const unsigned q : phi.quadrature_point_indices()) {
-          const auto& n_minus = phi.normal_vector(q);
+          const auto& n_minus = VerticalSlice::to_velocity_space<dim>(phi.normal_vector(q));
 
           // Compute the quantities at the previous stages
-          Tensor<1, dim, VectorizedArray<Number>> flux_num;
+          Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> flux_num;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             // Retrieve the useful fields
             phi_pres.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
@@ -1324,10 +1529,10 @@ namespace Atmospheric_Flow {
 
         // Loop over all quadrature points
         for(const unsigned q : phi.quadrature_point_indices()) {
-          const auto& n_minus = phi.normal_vector(q);
+          const auto& n_minus = VerticalSlice::to_velocity_space<dim>(phi.normal_vector(q));
 
           // Compute the quantities at the previous stages
-          Tensor<1, dim, VectorizedArray<Number>> flux_num;
+          Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> flux_num;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             // Retrieve the useful fields
             phi_pres.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
@@ -1361,6 +1566,13 @@ namespace Atmospheric_Flow {
                      n_q_points_1d, n_q_points_1d_boundary,
                      Vec>::
   vmult_rhs_momentum(Vec& dst, const std::vector<Vec>& src) const {
+    // In presence of rotation, the background velocity has to be set. Moreover, for the R1 formulation,
+    // the current velocity of the fixed point loop has to be passed for the intermediate stages
+    AssertThrow(rotation == Rotation::Formulation::none || u_bar.size() > 0,
+                ExcMessage("Background velocity not set. Call 'set_background_velocity' first."));
+    Assert(!(rotation == Rotation::Formulation::R1 && IMEX_stage <= n_stages) || src.size() == 3*IMEX_stage - 1,
+           ExcMessage("The R1 formulation requires also the current velocity of the fixed point loop."));
+
     for(unsigned d = 0; d < src.size(); ++d) {
       src[d].update_ghost_values();
     }
@@ -1390,10 +1602,10 @@ namespace Atmospheric_Flow {
     // We first start by declaring the suitable instances to read also available quantities.
     // Since here we have just one 'src' vector, but we also need to deal with the current density,
     // we employ the auxiliary vector 'rho_for_fixed' where we setted this information
-    FEEvaluation<dim, fe_degree_u, fe_degree_u + 1, dim, Number> phi(data, EquationData::U_INDEX_DOF, 2);
+    FEEvaluation<dim, fe_degree_u, fe_degree_u + 1, EquationData::n_comp_u, Number> phi(data, EquationData::U_INDEX_DOF, 2);
     FEEvaluation<dim, fe_degree_rho, fe_degree_u + 1, 1, Number> phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF, 2);
 
-    MatrixFreeOperators::CellwiseInverseMassMatrix<dim, fe_degree_u, dim, Number> inverse(phi);
+    MatrixFreeOperators::CellwiseInverseMassMatrix<dim, fe_degree_u, EquationData::n_comp_u, Number> inverse(phi);
 
     // Loop over all cells
     for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
@@ -1411,7 +1623,7 @@ namespace Atmospheric_Flow {
         inverse_jxw[q] *= static_cast<Number>(1.0)/phi_rho_for_fixed.get_value(q);
       }
 
-      inverse.apply(inverse_jxw, dim,
+      inverse.apply(inverse_jxw, EquationData::n_comp_u,
                     phi.begin_dof_values(),
                     phi.begin_dof_values());
 
@@ -1447,8 +1659,16 @@ namespace Atmospheric_Flow {
       phi.reinit(cell);
 
       for(const unsigned q : phi.quadrature_point_indices()) {
-        // Here we are testing against the divergence of the test function and, therefore, we employ 'submit_divergence'
-        phi.submit_divergence(-a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*(inv_Ma2*phi_src.get_value(q)), q);
+        // Here we are testing against the divergence of the test function and, therefore, we employ 'submit_divergence'.
+        // In the case of a vertical slice, 'submit_divergence' is not available (the number of velocity components
+        // differs from the dimension) and we explicitly employ the identity tensor
+        if constexpr(dim == EquationData::n_comp_u) {
+          phi.submit_divergence(-a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*(inv_Ma2*phi_src.get_value(q)), q);
+        }
+        else {
+          phi.submit_gradient(VerticalSlice::to_mesh_space<dim>((-a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                                                                 (inv_Ma2*phi_src.get_value(q)))*identity), q);
+        }
       }
 
       phi.integrate_scatter(EvaluationFlags::gradients, dst);
@@ -1486,7 +1706,7 @@ namespace Atmospheric_Flow {
 
       // Loop over all quadrature points
       for(const unsigned q : phi_m.quadrature_point_indices()) {
-        const auto& n_minus  = phi_m.normal_vector(q);
+        const auto& n_minus  = VerticalSlice::to_velocity_space<dim>(phi_m.normal_vector(q));
 
         const auto& avg_term = static_cast<Number>(0.5)*
                                (phi_src_m.get_value(q) +
@@ -1530,7 +1750,7 @@ namespace Atmospheric_Flow {
 
       // Loop over all quadrature points
       for(const unsigned q : phi.quadrature_point_indices()) {
-        const auto& n_minus      = phi.normal_vector(q);
+        const auto& n_minus      = VerticalSlice::to_velocity_space<dim>(phi.normal_vector(q));
 
         const auto& pres_fixed_D = phi_src.get_value(q);
 
@@ -1572,6 +1792,7 @@ namespace Atmospheric_Flow {
       std::vector<FEEvaluation_pres> phi_pres(IMEX_stage - 1, FEEvaluation_pres(data, EquationData::P_INDEX_DOF));
       std::vector<FEEvaluation_u>    phi_u(IMEX_stage, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
       std::vector<FEEvaluation_rho>  phi_rho(IMEX_stage, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
+      FEEvaluation_u                 phi_u_bar(data, EquationData::U_INDEX_DOF);
 
       /*--- Loop over all cells ---*/
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
@@ -1588,6 +1809,12 @@ namespace Atmospheric_Flow {
         phi_u.back().reinit(cell);
         phi_u.back().gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
 
+        // Read the background velocity (only in presence of rotation)
+        if(rotation != Rotation::Formulation::none) {
+          phi_u_bar.reinit(cell);
+          phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+        }
+
         phi.reinit(cell);
 
         // Loop over all quadrature points
@@ -1602,31 +1829,52 @@ namespace Atmospheric_Flow {
 
           // Compute the quantities at the previous stages
           Tensor<1, dim, VectorizedArray<Number>> flux;
-          VectorizedArray<Number> gravity_term = make_vectorized_array<Number>(0.0);
+          VectorizedArray<Number> gravity_term  = make_vectorized_array<Number>(0.0);
+          VectorizedArray<Number> rotation_term = make_vectorized_array<Number>(0.0);
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             const auto& rho_s  = phi_rho[s - 1].get_value(q);
             const auto& u_s    = phi_u[s - 1].get_value(q);
             const auto& pres_s = phi_pres[s - 1].get_value(q);
 
+            const auto& u_s_mesh = VerticalSlice::to_mesh_space<dim>(u_s);
+
             flux += a[IMEX_stage - 1][s - 1]*dt*
-                    (rho_s*(static_cast<Number>(0.5)*Ma2*scalar_product(u_s, u_s))*u_s)
+                    (rho_s*(static_cast<Number>(0.5)*Ma2*scalar_product(u_s, u_s))*u_s_mesh)
                   + a_tilde[IMEX_stage - 1][s - 1]*dt*
-                    (inv_Gamma*(pres_s*u_s));
+                    (inv_Gamma*(pres_s*u_s_mesh));
 
             gravity_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
-                            (Ma2_ov_Fr2*rho_s*u_s[dim - 1]);
+                            (Ma2_ov_Fr2*rho_s*u_s[EquationData::n_comp_u - 1]);
+
+            if(rotation != Rotation::Formulation::none) {
+              rotation_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
+                               (Ma2*scalar_product(u_s, Rotation::coriolis_term(rho_s, u_s - phi_u_bar.get_value(q), inv_Ro)));
+            }
           }
 
           // We assign to the rhs the contribution due to kinetic energy in the fixed point loop.
-          // Add last contribution of the gravity term (implicit treatment)
+          // Add last contribution of the gravity term (implicit treatment). For the R2 formulation
+          // of the rotation term, this contribution is included in the linear system for the pressure
           const auto& rho_for_fixed_s = phi_rho.back().get_value(q);
           const auto& u_fixed_s       = phi_u.back().get_value(q);
-          gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                          (Ma2_ov_Fr2*rho_for_fixed_s*u_fixed_s[dim - 1]);
+          if(rotation != Rotation::Formulation::R2) {
+            gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                            (Ma2_ov_Fr2*rho_for_fixed_s*u_fixed_s[EquationData::n_comp_u - 1]);
+          }
+
+          // Add last contribution of the work of the Coriolis force. For the R1 formulation, the current velocity
+          // is taken from the fixed point loop. For the R2 formulation, this contribution is included in the linear
+          // system for the pressure together with the gravity term (it is linear in the current velocity,
+          // since u.(k x u) = 0, so that the work reduces to (1/Ro)*rho*u.(k x u_bar))
+          if(rotation == Rotation::Formulation::R1) {
+            rotation_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                             (Ma2*scalar_product(u_fixed_s,
+                                                 Rotation::coriolis_term(rho_for_fixed_s, u_fixed_s - phi_u_bar.get_value(q), inv_Ro)));
+          }
 
           phi.submit_value(rhoE_old -
                            rho_for_fixed_s*(static_cast<Number>(0.5)*Ma2*scalar_product(u_fixed_s, u_fixed_s)) -
-                           gravity_term, q);
+                           gravity_term - rotation_term, q);
           phi.submit_gradient(flux, q);
         }
 
@@ -1639,6 +1887,7 @@ namespace Atmospheric_Flow {
       std::vector<FEEvaluation_pres> phi_pres(IMEX_stage - 1, FEEvaluation_pres(data, EquationData::P_INDEX_DOF));
       std::vector<FEEvaluation_u>    phi_u(IMEX_stage, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
       std::vector<FEEvaluation_rho>  phi_rho(IMEX_stage, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
+      FEEvaluation_u                 phi_u_bar(data, EquationData::U_INDEX_DOF);
 
       // Loop over all cells
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
@@ -1655,6 +1904,12 @@ namespace Atmospheric_Flow {
         phi_u.back().reinit(cell);
         phi_u.back().gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
 
+        // Read the background velocity (only in presence of rotation)
+        if(rotation != Rotation::Formulation::none) {
+          phi_u_bar.reinit(cell);
+          phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+        }
+
         phi.reinit(cell);
 
         // Loop over all quadrature points
@@ -1669,19 +1924,27 @@ namespace Atmospheric_Flow {
 
           // Compute the quantities at the previous stages
           Tensor<1, dim, VectorizedArray<Number>> flux;
-          VectorizedArray<Number> gravity_term = make_vectorized_array<Number>(0.0);
+          VectorizedArray<Number> gravity_term  = make_vectorized_array<Number>(0.0);
+          VectorizedArray<Number> rotation_term = make_vectorized_array<Number>(0.0);
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             const auto& rho_s  = phi_rho[s - 1].get_value(q);
             const auto& u_s    = phi_u[s - 1].get_value(q);
             const auto& pres_s = phi_pres[s - 1].get_value(q);
 
+            const auto& u_s_mesh = VerticalSlice::to_mesh_space<dim>(u_s);
+
             flux += b[s - 1]*dt*
-                    (rho_s*(static_cast<Number>(0.5)*Ma2*scalar_product(u_s, u_s))*u_s)
+                    (rho_s*(static_cast<Number>(0.5)*Ma2*scalar_product(u_s, u_s))*u_s_mesh)
                   + b_tilde[s - 1]*dt*
-                    (inv_Gamma*(pres_s*u_s));
+                    (inv_Gamma*(pres_s*u_s_mesh));
 
             gravity_term += b_tilde[s - 1]*dt*
-                            (Ma2_ov_Fr2*rho_s*u_s[dim - 1]);
+                            (Ma2_ov_Fr2*rho_s*u_s[EquationData::n_comp_u - 1]);
+
+            if(rotation != Rotation::Formulation::none) {
+              rotation_term += b_tilde[s - 1]*dt*
+                               (Ma2*scalar_product(u_s, Rotation::coriolis_term(rho_s, u_s - phi_u_bar.get_value(q), inv_Ro)));
+            }
           }
 
           // We assign to the rhs the contribution due to the (already updated) kinetic energy
@@ -1690,7 +1953,7 @@ namespace Atmospheric_Flow {
 
           phi.submit_value(rhoE_old -
                            rho_curr*(static_cast<Number>(0.5)*Ma2*scalar_product(u_curr, u_curr)) -
-                           gravity_term, q);
+                           gravity_term - rotation_term, q);
           phi.submit_gradient(flux, q);
         }
 
@@ -1739,7 +2002,7 @@ namespace Atmospheric_Flow {
 
         // Loop over all quadrature points
         for(const unsigned q : phi_m.quadrature_point_indices()) {
-          const auto& n_minus = phi_m.normal_vector(q);
+          const auto& n_minus = VerticalSlice::to_velocity_space<dim>(phi_m.normal_vector(q));
 
           // Compute the quantities at the previous stages
           VectorizedArray<Number> flux_num = make_vectorized_array<Number>(0.0);
@@ -1824,7 +2087,7 @@ namespace Atmospheric_Flow {
 
         // Loop over all quadrature points
         for(const unsigned q : phi_m.quadrature_point_indices()) {
-          const auto& n_minus = phi_m.normal_vector(q);
+          const auto& n_minus = VerticalSlice::to_velocity_space<dim>(phi_m.normal_vector(q));
 
           // Compute the quantities at the previous stages
           VectorizedArray<Number> flux_num = make_vectorized_array<Number>(0.0);
@@ -1993,7 +2256,7 @@ namespace Atmospheric_Flow {
         const auto& pres_fixed = phi_pres_fixed.get_value(q);
 
         phi.submit_gradient(-a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                            (inv_Gamma*(pres_fixed*phi_src.get_value(q))), q);
+                            (inv_Gamma*(pres_fixed*VerticalSlice::to_mesh_space<dim>(phi_src.get_value(q)))), q);
       }
 
       phi.integrate_scatter(EvaluationFlags::gradients, dst);
@@ -2038,7 +2301,7 @@ namespace Atmospheric_Flow {
 
       // Loop over all quadrature points
       for(const unsigned q : phi_m.quadrature_point_indices()) {
-        const auto& n_minus           = phi_m.normal_vector(q);
+        const auto& n_minus           = VerticalSlice::to_velocity_space<dim>(phi_m.normal_vector(q));
 
         const auto& pres_fixed_m      = phi_pres_fixed_m.get_value(q);
         const auto& pres_fixed_p      = phi_pres_fixed_p.get_value(q);
@@ -2100,11 +2363,28 @@ namespace Atmospheric_Flow {
         tmp_matrix->initialize(tmp_matrix->get_matrix_free(), index_dof_handler_reinit, index_dof_handler_reinit);
         this->vmult(tmp_2, tmp_1);
 
+        // For the R2 formulation of the rotation term, the Coriolis force at the current stage
+        // is included through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}
+        if(rotation == Rotation::Formulation::R2) {
+          const Vec tmp_2_no_rotation(tmp_2);
+          this->vmult_inverse_rotation(tmp_2, tmp_2_no_rotation);
+        }
+
         Vec tmp_3;
         this->data->initialize_dof_vector(tmp_3, EquationData::P_INDEX_DOF);
         this->vmult_enthalpy(tmp_3, tmp_2);
 
         dst.add(static_cast<Number>(-1.0), tmp_3);
+
+        // For the R2 formulation of the rotation term, also the work of the gravity and of the Coriolis force
+        // in the energy equation at the current stage is included
+        if(rotation == Rotation::Formulation::R2) {
+          Vec tmp_4;
+          this->data->initialize_dof_vector(tmp_4, EquationData::P_INDEX_DOF);
+          this->vmult_gravity(tmp_4, tmp_2);
+
+          dst.add(static_cast<Number>(-1.0), tmp_4);
+        }
         Euler_stage = EquationData::P_INDEX_SYSTEM;
         const std::vector<unsigned> index_dof_handler = {EquationData::P_INDEX_DOF};
         tmp_matrix->initialize(tmp_matrix->get_matrix_free(), index_dof_handler, index_dof_handler);
@@ -2166,6 +2446,130 @@ namespace Atmospheric_Flow {
                      this, dst, src, true,
                      MatrixFree<dim, Number>::DataAccessOnFaces::values,
                      MatrixFree<dim, Number>::DataAccessOnFaces::values);
+  }
+
+
+  // Assemble cell term for the contribution due to gravity in the energy equation. For the R2 formulation
+  // of the rotation term, the work of the Coriolis force at the current stage is also included.
+  // Since u.(k x u) = 0, the work of the Coriolis force acting on u - u_bar reduces to (1/Ro)*rho*u.(k x u_bar),
+  // which is linear in the current velocity. As for the gravity, whose work is -(Ma^2/Fr^2)*rho*w, the work
+  // is moved to the left-hand side and, therefore, it appears with changed sign
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  assemble_cell_term_gravity(const MatrixFree<dim, Number>&       data,
+                             Vec&                                 dst,
+                             const Vec&                           src,
+                             const std::pair<unsigned, unsigned>& cell_range) const {
+    // We first start by declaring the suitable instances to read also available quantities.
+    // Since here we have just one 'src' vector, but we also need to deal with the current density,
+    // we employ the auxiliary vector 'rho_for_fixed' where we setted this information
+    FEEvaluation_pres phi(data, EquationData::P_INDEX_DOF);
+    FEEvaluation_u    phi_src(data, EquationData::U_INDEX_DOF);
+    FEEvaluation_rho  phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF);
+    FEEvaluation_u    phi_u_bar(data, EquationData::U_INDEX_DOF);
+
+    // Loop over all cells
+    for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
+      phi_rho_for_fixed.reinit(cell);
+      phi_rho_for_fixed.gather_evaluate(rho_for_fixed, EvaluationFlags::values);
+
+      phi_src.reinit(cell);
+      phi_src.gather_evaluate(src, EvaluationFlags::values);
+
+      if(rotation == Rotation::Formulation::R2) {
+        phi_u_bar.reinit(cell);
+        phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+      }
+
+      phi.reinit(cell);
+
+      // Loop over all quadrature points
+      for(const unsigned q : phi.quadrature_point_indices()) {
+        const auto& rho_for_fixed_q = phi_rho_for_fixed.get_value(q);
+        const auto& u_q             = phi_src.get_value(q);
+
+        auto minus_work = Ma2_ov_Fr2*rho_for_fixed_q*u_q[EquationData::n_comp_u - 1];
+        if(rotation == Rotation::Formulation::R2) {
+          minus_work -= Ma2*scalar_product(u_q, Rotation::coriolis_term(rho_for_fixed_q, phi_u_bar.get_value(q), inv_Ro));
+        }
+
+        phi.submit_value(a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*minus_work, q);
+      }
+
+      phi.integrate_scatter(EvaluationFlags::values, dst);
+    }
+  }
+
+  // Apply (I + beta J)^{-1} for the Coriolis force at the current stage
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  assemble_inverse_rotation(const MatrixFree<dim, Number>&       data,
+                            Vec&                                 dst,
+                            const Vec&                           src,
+                            const std::pair<unsigned, unsigned>& cell_range) const {
+    FEEvaluation_u phi(data, EquationData::U_INDEX_DOF);
+
+    const auto beta = a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*inv_Ro;
+
+    // Loop over all cells
+    for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
+      phi.reinit(cell);
+      phi.read_dof_values(src);
+
+      // J acts only among the velocity components, so that the inverse can be applied
+      // independently for each degree of freedom
+      for(unsigned i = 0; i < phi.dofs_per_component; ++i) {
+        phi.submit_dof_value(Rotation::inverse_rotation_term(phi.get_dof_value(i), beta), i);
+      }
+
+      phi.set_dof_values(dst);
+    }
+  }
+
+  // Application of gravity matrix
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  vmult_gravity(Vec& dst, const Vec& src) const {
+    src.update_ghost_values();
+
+    this->data->cell_loop(&EULEROperator::assemble_cell_term_gravity,
+                          this, dst, src, true);
+  }
+
+  // Application of (I + beta J)^{-1}
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  vmult_inverse_rotation(Vec& dst, const Vec& src) const {
+    this->data->cell_loop(&EULEROperator::assemble_inverse_rotation,
+                          this, dst, src, true);
   }
 
 
