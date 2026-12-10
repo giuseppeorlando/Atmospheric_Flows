@@ -99,6 +99,13 @@ namespace Atmospheric_Flow {
     Rotation::Formulation get_rotation_formulation() const;
 
     /**
+     * Getter of the flag for the Coriolis force
+     * @return true if the Coriolis force is included
+     */
+    inline DEAL_II_ALWAYS_INLINE
+    bool has_coriolis_force() const;
+
+    /**
      * Setter of the current IMEX stage
      * @param current IMEX stage
      */
@@ -219,6 +226,8 @@ namespace Atmospheric_Flow {
     Number Ro; /*!< Rossby number */
 
     Rotation::Formulation rotation; /*!< Formulation of the rotation term */
+    bool                  coriolis_force; /*!< Flag for the Coriolis force (false without rotation, so that,
+                                               e.g., R2 treats only the work of gravity implicitly) */
 
     Number dt; /*!< Time step */
 
@@ -564,7 +573,7 @@ namespace Atmospheric_Flow {
                 Vec>::
   EULEROperator():
     MatrixFreeOperators::Base<dim, Vec>(), Ma(), Fr(), Ro(),
-    rotation(Rotation::Formulation::none), dt(),
+    rotation(Rotation::Formulation::none), coriolis_force(false), dt(),
     IMEX_stage(1), Euler_stage(1), num_flux(),
     Ma2(), inv_Ma2(), inv_Fr2(), Ma2_ov_Fr2(),
     gamma_m1(static_cast<Number>(EquationData::Cp_Cv) - static_cast<Number>(1.0)),
@@ -604,6 +613,7 @@ namespace Atmospheric_Flow {
     Fr(static_cast<Number>(data.Froude)),
     Ro(static_cast<Number>(data.Rossby)),
     rotation(Rotation::string_to_formulation(data.rotation_formulation)),
+    coriolis_force(rotation != Rotation::Formulation::none && data.coriolis_force),
     dt(data.dt),
     n_stages(explicit_RK.get_n_stages()),
     IMEX_stage(1), Euler_stage(1), num_flux(Ma),
@@ -612,7 +622,7 @@ namespace Atmospheric_Flow {
     gamma_m1(static_cast<Number>(EquationData::Cp_Cv) - static_cast<Number>(1.0)),
     inv_gamma_m1(static_cast<Number>(1.0)/gamma_m1),
     inv_Gamma(static_cast<Number>(EquationData::Cp_Cv)*inv_gamma_m1),
-    inv_Ro(static_cast<Number>(1.0)/Ro)
+    inv_Ro(coriolis_force ? static_cast<Number>(1.0)/Ro : static_cast<Number>(0.0))
     {
       // We create auxiliary vectors and tensors that will never change
       // independently on the stage, so we declare it once and for all
@@ -633,8 +643,8 @@ namespace Atmospheric_Flow {
 
       Assert(n_stages == implicit_RK.get_n_stages(), ExcInternalError());
 
-      // In presence of rotation, the Rossby number has to be strictly positive
-      AssertThrow(rotation == Rotation::Formulation::none || Ro > static_cast<Number>(0.0),
+      // In presence of the Coriolis force, the Rossby number has to be strictly positive
+      AssertThrow(!coriolis_force || Ro > static_cast<Number>(0.0),
                   ExcMessage("The Rossby number has to be positive in presence of rotation."));
     }
 
@@ -730,6 +740,22 @@ namespace Atmospheric_Flow {
                 Vec>::
   get_rotation_formulation() const {
     return rotation;
+  }
+
+  // Getter of the flag for the Coriolis force
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  inline DEAL_II_ALWAYS_INLINE
+  bool
+  EULEROperator<dim,
+                fe_degree_u, fe_degree_rho, fe_degree_p,
+                n_q_points_1d, n_q_points_1d_boundary,
+                Vec>::
+  has_coriolis_force() const {
+    return coriolis_force;
   }
 
   // Setter of IMEX stage (this can be known only during the effective execution

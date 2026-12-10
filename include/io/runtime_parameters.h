@@ -85,6 +85,7 @@ namespace RunTimeParameters {
     // Rotational effects (Coriolis force on an f-plane, see include/physics/rotation.h)
     double      Rossby;               /*!< The Rossby number */
     std::string rotation_formulation; /*!< Formulation of the rotation term ('none' for no rotation) */
+    bool        coriolis_force;       /*!< Flag to include the Coriolis force (only for 'R1' and 'R2') */
 
     double L_ref;   /*!< Reference length */
     double u_ref;   /*!< Reference velocity */
@@ -221,6 +222,12 @@ namespace RunTimeParameters {
                         Patterns::Selection("none|R1|R2"),
                         "Formulation of the rotation term: 'none' (no rotation), 'R1' or 'R2' "
                         "(see include/physics/rotation.h).");
+      prm.declare_entry("coriolis_force",
+                        "true",
+                        Patterns::Bool(),
+                        "This indicates whether the Coriolis force is included (only for 'R1' and 'R2'). "
+                        "With 'R2' and 'false', the work of gravity in the energy equation at the current stage "
+                        "is included in the linear system for the pressure, without rotation.");
 
       prm.declare_entry("L_ref",
                         "1.0",
@@ -453,6 +460,7 @@ namespace RunTimeParameters {
 
       Rossby               = prm.get_double("Rossby");
       rotation_formulation = prm.get("rotation_formulation");
+      coriolis_force       = prm.get_bool("coriolis_force");
 
       L_ref   = prm.get_double("L_ref");
       u_ref   = prm.get_double("u_ref");

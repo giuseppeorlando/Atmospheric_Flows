@@ -601,7 +601,7 @@ void EulerSolver<dim>::setup_dofs() {
         << std::endl
         << "Fr        = " << euler_matrix.get_Froude()
         << std::endl;
-  if(euler_matrix.get_rotation_formulation() != Rotation::Formulation::none) {
+  if(euler_matrix.has_coriolis_force()) {
     pcout << "Ro        = " << euler_matrix.get_Rossby()
           << std::endl;
   }

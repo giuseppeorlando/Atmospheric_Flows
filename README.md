@@ -130,6 +130,11 @@ relative to the background velocity (see `include/physics/rotation.h`). They are
   - `R1`: the Coriolis force at the current stage is treated through the fixed point loop;
   - `R2`: the Coriolis force at the current stage is included in the linear system for the pressure,
     whereas the known contribution of the background velocity is moved to the right-hand side.
+    Also the work of gravity (and of the Coriolis force) in the energy equation at the current stage
+    is included in the linear system for the pressure;
+- `coriolis_force`: whether the Coriolis force is included (default `true`, only for `R1` and `R2`).
+  With `rotation_formulation = R2` and `coriolis_force = false`, only the work of gravity is included
+  in the linear system for the pressure, without rotation (`R1` with `coriolis_force = false` coincides with `none`).
 
 At convergence of the fixed point loop, R1 and R2 solve the same discrete system.
 The two formulations are discussed in https://arxiv.org/abs/2605.29598.

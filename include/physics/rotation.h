@@ -48,6 +48,8 @@ namespace Rotation {
    *         rho*u + a_tilde*dt*(1/Ro)*rho*(k x u) = rhs + a_tilde*dt*(1/Ro)*rho*(k x u_bar),
    *       i.e. only the part acting on u is treated implicitly, whereas the known contribution
    *       of the background velocity is moved to the rhs.
+   * The Coriolis force can be switched off for R1 and R2 (parameter 'coriolis_force', i.e. 1/Ro = 0):
+   * R2 then includes only the work of gravity in the linear system for the pressure, whereas R1 coincides with none.
    */
   enum class Formulation {none, R1, R2};
 
