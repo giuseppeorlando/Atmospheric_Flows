@@ -8,8 +8,13 @@ The solver is based on a high-order Discontinuous Galerkin (DG) spatial discreti
 > (2023), p. 115124.
 
 The solver can simulate three-dimensional flows over idealized orography (**versiera of Agnesi** profile) and
-two-dimensional vertical slices, optionally including rotational (Coriolis) effects. The rotation terms have been
-developed by Letizia Bottani (see also the repository
+two-dimensional vertical slices, optionally including rotational (Coriolis) effects, as described in
+
+> L. Bottani, T. Benacchio, G. Orlando, L. Bonaventura, and A. P. Engsig-Karup. "An IMEX-DG solver with
+> non-conforming mesh refinement for atmospheric dynamics with rotation". arXiv preprint
+> [arXiv:2605.29598](https://arxiv.org/abs/2605.29598) (2026).
+
+The rotation terms have been developed by Letizia Bottani (see also the repository
 [Atmospheric_Flows_Rotation](https://github.com/letiziabottani/Atmospheric_Flows_Rotation)).
 
 The solver is highly configurable via parameter files, allowing flexible setup of physical, geometrical, and numerical aspects of the simulation.
@@ -137,7 +142,7 @@ relative to the background velocity (see `include/physics/rotation.h`). They are
   in the linear system for the pressure, without rotation (`R1` with `coriolis_force = false` coincides with `none`).
 
 At convergence of the fixed point loop, R1 and R2 solve the same discrete system.
-The two formulations are discussed in https://arxiv.org/abs/2605.29598.
+The two formulations are discussed in the paper on rotation cited above.
 
 > **Note:** for a non-zero background velocity, the work of the Coriolis force acting on the velocity relative
 > to the background velocity is included in the energy equation (see `include/physics/rotation.h`).
