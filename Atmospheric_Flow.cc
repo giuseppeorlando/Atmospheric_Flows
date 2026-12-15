@@ -28,6 +28,7 @@ namespace fs = std::filesystem;
 
 #include <deal.II/lac/vector.h>
 #include <deal.II/lac/solver_cg.h>
+#include <deal.II/lac/diagonal_matrix.h>
 #include <deal.II/lac/precondition.h>
 #include <deal.II/lac/solver_gmres.h>
 #include <deal.II/lac/affine_constraints.h>
@@ -125,6 +126,7 @@ protected:
                                                         internal energy ('direct', 'defect correction' or 'CG') */
   Number                           atol_mass;      /*!< Absolute tolerance for the mass matrices (CG) */
   Number                           rtol_mass;      /*!< Relative tolerance for the mass matrices (CG) */
+  const std::string                mass_preconditioner; /*!< Preconditioner for CG ('block Jacobi', 'Jacobi' or 'none') */
   const std::array<std::string, 3> mass_quadrature; /*!< Quadratures for the mass matrices ('inverse' or 'exact') */
   std::array<unsigned long, 3>     tot_mass_iters; /*!< Total number of CG iterations for each mass matrix */
   std::array<unsigned long, 3>     n_mass_solves;  /*!< Total number of CG solves for each mass matrix */
@@ -389,6 +391,7 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
   mass_solver{{data.mass_solver_density, data.mass_solver_velocity, data.mass_solver_energy}},
   atol_mass(static_cast<Number>(data.atol_mass)),
   rtol_mass(static_cast<Number>(data.rtol_mass)),
+  mass_preconditioner(data.mass_preconditioner),
   mass_quadrature{{data.mass_quadrature_density, data.mass_quadrature_velocity, data.mass_quadrature_energy}},
   tot_mass_iters{},
   n_mass_solves{},
@@ -908,8 +911,9 @@ void EulerSolver<dim>::initialize() {
 // - 'direct': cellwise inverse (as in the main solver);
 // - 'defect correction': cellwise inverse plus one step x <- x + M^{-1}(b - M x), since the cellwise
 //   inverse is affected by a (systematic) round-off error which accumulates along the time steps;
-// - 'CG': conjugate gradient (without preconditioner), starting from zero, with convergence
-//   ||M x - b|| < atol_mass + rtol_mass*||b||.
+// - 'CG': conjugate gradient, starting from zero, with convergence ||M x - b|| < atol_mass + rtol_mass*||b||
+//   and the cellwise inverse (block Jacobi), the diagonal of the mass matrix (Jacobi) or the identity
+//   as preconditioner.
 // In 'defect correction' and 'CG', the mass matrix is computed with the quadrature of the cellwise inverse
 // ('inverse') or with the one of the cell terms ('exact'), see 'mass_quadrature_*' in the parameter file.
 //
@@ -945,7 +949,21 @@ void EulerSolver<dim>::solve_mass(Vec& x, const Vec& b) {
   SolverCG<Vec> cg(solver_control);
 
   x = static_cast<Number>(0.0);
-  cg.solve(mass, x, b, PreconditionIdentity());
+  if(mass_preconditioner == "block Jacobi") {
+    cg.solve(mass, x, b, euler_matrix);
+  }
+  else if(mass_preconditioner == "Jacobi") {
+    Vec inverse_diagonal(b);
+    euler_matrix.compute_diagonal_mass(inverse_diagonal);
+    for(unsigned i = 0; i < inverse_diagonal.locally_owned_size(); ++i) {
+      inverse_diagonal.local_element(i) = static_cast<Number>(1.0)/inverse_diagonal.local_element(i);
+    }
+    const DiagonalMatrix<Vec> preconditioner_Jacobi(inverse_diagonal);
+    cg.solve(mass, x, b, preconditioner_Jacobi);
+  }
+  else {
+    cg.solve(mass, x, b, PreconditionIdentity());
+  }
   tot_mass_iters[m] += solver_control.last_step();
   n_mass_solves[m]++;
 }
@@ -1777,6 +1795,9 @@ void EulerSolver<dim>::run(const bool verbose,
         << mass_solver[0] << ", " << mass_solver[1] << ", " << mass_solver[2] << std::endl;
   pcout << "Quadratures for the mass matrices (density, velocity, energy): "
         << mass_quadrature[0] << ", " << mass_quadrature[1] << ", " << mass_quadrature[2] << std::endl;
+  if(std::find(mass_solver.begin(), mass_solver.end(), "CG") != mass_solver.end()) {
+    pcout << "Preconditioner for CG: " << mass_preconditioner << std::endl;
+  }
   const std::array<std::string, 3> mass_names = {{"density", "velocity", "energy"}};
   for(unsigned m = 0; m < 3; ++m) {
     if(mass_solver[m] == "CG") {

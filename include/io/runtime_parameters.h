@@ -129,6 +129,7 @@ namespace RunTimeParameters {
                 mass_solver_energy;
     double      atol_mass;            /*!< Absolute tolerance for the mass matrices (CG) */
     double      rtol_mass;            /*!< Relative tolerance for the mass matrices (CG) */
+    std::string mass_preconditioner;  /*!< Preconditioner for CG ('block Jacobi', 'Jacobi' or 'none') */
     std::string mass_quadrature_density,  /*!< Quadrature for the mass matrices of density, velocity */
                 mass_quadrature_velocity, /*!< and internal energy ('inverse' or 'exact') */
                 mass_quadrature_energy;
@@ -376,6 +377,11 @@ namespace RunTimeParameters {
                         "1e-14",
                         Patterns::Double(0.0),
                         "The relative tolerance for the mass matrices (only 'CG').");
+      prm.declare_entry("mass_preconditioner",
+                        "block Jacobi",
+                        Patterns::Selection("block Jacobi|Jacobi|none"),
+                        "The preconditioner for the mass matrices (only 'CG'): "
+                        "'block Jacobi' (cellwise inverse), 'Jacobi' (diagonal of the mass matrix) or 'none'.");
       for(const std::string variable: {"density", "velocity", "energy"}) {
         prm.declare_entry("mass_quadrature_" + variable,
                           "inverse",
@@ -557,6 +563,7 @@ namespace RunTimeParameters {
       mass_solver_energy   = prm.get("mass_solver_energy");
       atol_mass            = prm.get_double("atol_mass");
       rtol_mass            = prm.get_double("rtol_mass");
+      mass_preconditioner  = prm.get("mass_preconditioner");
       mass_quadrature_density  = prm.get("mass_quadrature_density");
       mass_quadrature_velocity = prm.get("mass_quadrature_velocity");
       mass_quadrature_energy   = prm.get("mass_quadrature_energy");
