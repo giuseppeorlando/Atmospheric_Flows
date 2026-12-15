@@ -215,6 +215,12 @@ namespace Atmospheric_Flow {
     void vmult_mass(Vec& dst, const Vec& src) const;
 
     /**
+     * Diagonal of the mass matrix of the current stage (see vmult_mass), for a Jacobi preconditioner
+     * @return diagonal destination vector
+     */
+    void compute_diagonal_mass(Vec& diagonal) const;
+
+    /**
      * Overriden function to compute the diagonal for several (possible) preconditioners
      */
     virtual void compute_diagonal() override;
@@ -503,6 +509,18 @@ namespace Atmospheric_Flow {
                               Vec&                                 dst,
                               const Vec&                           src,
                               const std::pair<unsigned, unsigned>& cell_range) const;
+
+    /**
+     * Assemble the diagonal of the mass matrix associated to the current 'Euler_stage'
+     * @param data matrix-free infrastructure with all data
+     * @return dst destination vector
+     * @param src auxiliary vector (not used)
+     * @param cell_range range of cells to be locally assembled
+     */
+    void assemble_diagonal_mass(const MatrixFree<dim, Number>&       data,
+                                Vec&                                 dst,
+                                const Vec&                           src,
+                                const std::pair<unsigned, unsigned>& cell_range) const;
 
     // Assembler function for the 'C' matrix
     /**
@@ -2299,6 +2317,112 @@ namespace Atmospheric_Flow {
     else {
       Assert(false, ExcInternalError());
     }
+  }
+
+  // Assemble the diagonal of the mass matrix associated to the current stage
+  // (action of the local mass matrix on the unit vectors)
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  assemble_diagonal_mass(const MatrixFree<dim, Number>&       data,
+                         Vec&                                 dst,
+                         const Vec&                           /*src*/,
+                         const std::pair<unsigned, unsigned>& cell_range) const {
+    // Diagonal of the local mass matrix with coefficient 'coeff' at the quadrature points
+    const auto local_diagonal = [&dst](auto& phi, const auto& coeff) {
+      AlignedVector<VectorizedArray<Number>> diagonal(phi.dofs_per_cell);
+      for(unsigned i = 0; i < phi.dofs_per_cell; ++i) {
+        for(unsigned j = 0; j < phi.dofs_per_cell; ++j) {
+          phi.begin_dof_values()[j] = VectorizedArray<Number>();
+        }
+        phi.begin_dof_values()[i] = make_vectorized_array<Number>(1.0);
+        phi.evaluate(EvaluationFlags::values);
+        for(const unsigned q : phi.quadrature_point_indices()) {
+          phi.submit_value(coeff(q)*phi.get_value(q), q);
+        }
+        phi.integrate(EvaluationFlags::values);
+        diagonal[i] = phi.begin_dof_values()[i];
+      }
+      for(unsigned i = 0; i < phi.dofs_per_cell; ++i) {
+        phi.begin_dof_values()[i] = diagonal[i];
+      }
+      phi.set_dof_values(dst);
+    };
+    const auto loop_diagonal = [&](auto& phi, const auto& coeff) {
+      for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
+        phi.reinit(cell);
+        local_diagonal(phi, coeff);
+      }
+    };
+    const auto loop_diagonal_velocity = [&](auto& phi, auto& phi_rho_for_fixed) {
+      for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
+        phi_rho_for_fixed.reinit(cell);
+        phi_rho_for_fixed.gather_evaluate(rho_for_fixed, EvaluationFlags::values);
+        phi.reinit(cell);
+        local_diagonal(phi, [&phi_rho_for_fixed](const unsigned q) { return phi_rho_for_fixed.get_value(q); });
+      }
+    };
+
+    // Same quadratures of 'assemble_mass_matrix'
+    if(Euler_stage == EquationData::RHO_INDEX_SYSTEM) {
+      const auto coeff = [](const unsigned) { return make_vectorized_array<Number>(1.0); };
+      if(exact_mass_rho) {
+        FEEvaluation<dim, fe_degree_rho, n_q_points_1d, 1, Number> phi(data, EquationData::RHO_INDEX_DOF, 0);
+        loop_diagonal(phi, coeff);
+      }
+      else {
+        FEEvaluation<dim, fe_degree_rho, fe_degree_rho + 1, 1, Number> phi(data, EquationData::RHO_INDEX_DOF, 3);
+        loop_diagonal(phi, coeff);
+      }
+    }
+    else if(Euler_stage == EquationData::U_INDEX_SYSTEM) {
+      if(exact_mass_u) {
+        FEEvaluation<dim, fe_degree_u, n_q_points_1d, EquationData::n_comp_u, Number> phi(data, EquationData::U_INDEX_DOF, 0);
+        FEEvaluation<dim, fe_degree_rho, n_q_points_1d, 1, Number> phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF, 0);
+        loop_diagonal_velocity(phi, phi_rho_for_fixed);
+      }
+      else {
+        FEEvaluation<dim, fe_degree_u, fe_degree_u + 1, EquationData::n_comp_u, Number> phi(data, EquationData::U_INDEX_DOF, 2);
+        FEEvaluation<dim, fe_degree_rho, fe_degree_u + 1, 1, Number> phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF, 2);
+        loop_diagonal_velocity(phi, phi_rho_for_fixed);
+      }
+    }
+    else if(Euler_stage == EquationData::P_INDEX_SYSTEM) {
+      const auto coeff = [this](const unsigned) { return make_vectorized_array<Number>(inv_gamma_m1); };
+      if(exact_mass_p) {
+        FEEvaluation<dim, fe_degree_p, n_q_points_1d, 1, Number> phi(data, EquationData::P_INDEX_DOF, 0);
+        loop_diagonal(phi, coeff);
+      }
+      else {
+        FEEvaluation<dim, fe_degree_p, fe_degree_p + 1, 1, Number> phi(data, EquationData::P_INDEX_DOF, 4);
+        loop_diagonal(phi, coeff);
+      }
+    }
+    else {
+      Assert(false, ExcInternalError());
+    }
+  }
+
+  // Diagonal of the mass matrix associated to the current stage
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  compute_diagonal_mass(Vec& diagonal) const {
+    const Vec dummy(diagonal);
+    this->data->cell_loop(&EULEROperator::assemble_diagonal_mass,
+                          this, diagonal, dummy, true);
   }
 
   // Action of the mass matrix associated to the current stage
