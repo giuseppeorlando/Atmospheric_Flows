@@ -236,6 +236,11 @@ pressure and the density expressed in physical units through the reference quant
 both for dimensional and non-dimensional simulations. For two-dimensional configurations, the velocity components are
 saved separately as `u`, `v` (out-of-plane), and `w`.
 
+If `integral_analysis = true` (subsection `Output data`), the integrals of density, total energy (internal, kinetic
+and potential) and mathematical entropy are saved at each time step in `analysis_rho.dat`, `analysis_rhoE.dat` and
+`analysis_eta.dat`, together with their absolute and relative differences with respect to the initial values,
+whereas the maximum velocity is saved in `max_velocity.dat`.
+
 ---
 
 ## Additional Modules

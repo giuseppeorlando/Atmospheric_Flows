@@ -131,6 +131,8 @@ namespace RunTimeParameters {
 
     std::string dir; /*!< Directory where the data are saved */
 
+    bool integral_analysis; /*!< Choose if saving at each time step integral quantities and maximum velocity */
+
     /*--- Auxiliary parameters related to restart ---*/
     bool     restart;
     bool     save_for_restart;
@@ -409,6 +411,13 @@ namespace RunTimeParameters {
                         "SimTest",
                         Patterns::DirectoryName(),
                         "Name of the directory to save data.");
+
+      prm.declare_entry("integral_analysis",
+                        "false",
+                        Patterns::Bool(),
+                        "This indicates whether the integrals of density, total energy and mathematical entropy "
+                        "and the maximum velocity are saved at each time step (e.g. to analyze the preservation "
+                        "of a background state at rest).");
     }
     prm.leave_subsection();
   }
@@ -533,6 +542,8 @@ namespace RunTimeParameters {
       dt_save         = prm.get("dt_save");
 
       dir = prm.get("saving directory");
+
+      integral_analysis = prm.get_bool("integral_analysis");
     }
   }
 

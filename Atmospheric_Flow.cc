@@ -19,6 +19,7 @@
 namespace fs = std::filesystem;
 
 #include <optional>
+#include <iomanip>
 
 // We start by including all the necessary deal.II header files
 //
@@ -263,6 +264,15 @@ protected:
   ConditionalOStream ptime_out;
   TimerOutput        time_table;
 
+  // Analysis of integral quantities and maximum velocity (only if required in the parameter file)
+  bool          integral_analysis; /*!< Flag to save integral quantities and maximum velocity at each time step */
+  std::ofstream output_integral_rho,
+                output_integral_rhoE,
+                output_integral_eta,
+                output_max_velocity; /*!< Streams to save integral quantities and maximum velocity */
+  std::optional<std::array<Number, 3>> integrals_0; /*!< Reference values of the integrals of density,
+                                                         total energy and mathematical entropy */
+
   // Parameters related to restart
   bool     restart,
            save_for_restart;
@@ -292,6 +302,8 @@ protected:
   std::array<Number, dim> compute_max_Cu_per_direction() const; // Get maximum Courant numbers along all the directions
 
   std::array<Number, dim> compute_max_C_per_direction() const; // Get maximum acoustic Courant numbers along all the directions
+
+  void analyze_integral_quantities(const Number time, const Number max_velocity); // Save integral quantities and maximum velocity
 
 private:
   using MatrixType = EULEROperator<dim,
@@ -389,6 +401,7 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
   pcout(std::cout, Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0),
   ptime_out(time_out, Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0),
   time_table(ptime_out, TimerOutput::summary, TimerOutput::cpu_and_wall_times),
+  integral_analysis(data.integral_analysis),
   restart(data.restart),
   save_for_restart(data.save_for_restart),
   step_restart(data.step_restart),
@@ -485,6 +498,25 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
     }
     time_out = std::ofstream(saving_dir.string() + "/time_analysis_" +
                              Utilities::int_to_string(Utilities::MPI::n_mpi_processes(MPI_COMM_WORLD)) + "proc.dat");
+
+    // Create the files for the analysis of integral quantities and maximum velocity (if required)
+    if(integral_analysis && Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0) {
+      const auto open_with_header = [&](std::ofstream& out, const std::string& file_name, const std::string& quantity) {
+        auto quantity_lower = quantity;
+        quantity_lower[0]   = std::tolower(quantity_lower[0]);
+
+        out = std::ofstream(saving_dir.string() + "/" + file_name);
+        out << std::setw(35) << std::left << "Time"
+            << std::setw(35) << std::left << quantity + " integral"
+            << std::setw(35) << std::left << "Abs. diff. " + quantity_lower + " integral"
+            << std::setw(35) << std::left << "Rel. diff. " + quantity_lower + " integral"
+            << std::endl;
+      };
+      open_with_header(output_integral_rho, "analysis_rho.dat", "Density");
+      open_with_header(output_integral_rhoE, "analysis_rhoE.dat", "Tot. energy");
+      open_with_header(output_integral_eta, "analysis_eta.dat", "Math. entropy");
+      output_max_velocity = std::ofstream(saving_dir.string() + "/max_velocity.dat");
+    }
 
     // Initialize structures
     matrix_free_storage = std::make_shared<MatrixFree<dim, Number>>();
@@ -1351,6 +1383,95 @@ EulerSolver<dim>::compute_max_C_per_direction() const {
   return res;
 }
 
+// The following function computes the integrals of density, total energy (internal, kinetic and potential)
+// and mathematical entropy -rho*s/(gamma - 1), with s = log(p*rho^(-gamma)), and saves them
+// together with the maximum velocity. The first call sets the reference values for the differences.
+// In presence of rotation, the kinetic energy is computed with the velocity relative to the background velocity,
+// since the energy equation includes the work of the Coriolis force (1/Ro)*rho*u.(k x u_bar).
+// The potential energy (Ma^2/Fr^2)*rho*z is included, since the energy equation includes
+// the work of gravity -(Ma^2/Fr^2)*rho*w and, therefore, only the sum is conserved.
+// The integrals are computed with the same quadrature employed for the cell terms of the operator,
+// so that the measured total energy coincides with the one conserved by the scheme
+// (the kinetic energy is a polynomial of degree 3k, not integrated exactly by Gauss-Lobatto with k + 1 points)
+//
+template<unsigned dim>
+void EulerSolver<dim>::analyze_integral_quantities(const Number time, const Number max_velocity) {
+  const QGauss<dim> quadrature_integrals(EquationData::quadrature_degree);
+  const unsigned n_q_points = quadrature_integrals.size();
+  FEValues<dim> fe_values(mapping, fe_pressure, quadrature_integrals,
+                          update_values | update_quadrature_points | update_JxW_values);
+  FEValues<dim> fe_values_velocity(mapping, fe_velocity, quadrature_integrals, update_values);
+  std::vector<Number> solution_values_pressure(n_q_points),
+                      solution_values_density(n_q_points);
+  std::vector<Vector<Number>> solution_values_velocity(n_q_points, Vector<Number>(EquationData::n_comp_u)),
+                              solution_values_u_bar(n_q_points, Vector<Number>(EquationData::n_comp_u));
+
+  const auto inv_gamma_m1 = static_cast<Number>(1.0)/(gamma - static_cast<Number>(1.0));
+  const bool rotation     = euler_matrix.has_coriolis_force();
+  const auto Fr           = euler_matrix.get_Froude();
+  const auto Ma2_ov_Fr2   = Ma*Ma/(Fr*Fr);
+
+  std::array<Number, 3> integrals = {0.0, 0.0, 0.0};
+
+  // Loop over all cells
+  for(const auto& cell: dof_handler_pressure.active_cell_iterators()) {
+    if(cell->is_locally_owned()) {
+      fe_values.reinit(cell);
+      fe_values.get_function_values(pres_s.front(), solution_values_pressure);
+      fe_values.get_function_values(rho_s.front(), solution_values_density);
+      fe_values_velocity.reinit(cell->as_dof_handler_iterator(dof_handler_velocity));
+      fe_values_velocity.get_function_values(u_s.front(), solution_values_velocity);
+      if(rotation) {
+        fe_values_velocity.get_function_values(u_bar, solution_values_u_bar);
+      }
+
+      for(unsigned q = 0; q < n_q_points; ++q) {
+        const auto& rho  = solution_values_density[q];
+        const auto& pres = solution_values_pressure[q];
+
+        auto u_rel = solution_values_velocity[q];
+        if(rotation) {
+          u_rel -= solution_values_u_bar[q];
+        }
+
+        // The vertical direction is always the last coordinate (also for a vertical slice in the x-z plane)
+        const auto z = fe_values.quadrature_point(q)[dim - 1];
+
+        integrals[0] += rho*fe_values.JxW(q);
+        integrals[1] += (inv_gamma_m1*pres +
+                         static_cast<Number>(0.5)*Ma*Ma*rho*u_rel.norm_sqr() +
+                         Ma2_ov_Fr2*rho*z)*fe_values.JxW(q);
+        integrals[2] += -rho*std::log(pres*std::pow(rho, -gamma))*inv_gamma_m1*fe_values.JxW(q);
+      }
+    }
+  }
+
+  for(auto& integral: integrals) {
+    integral = Utilities::MPI::sum(integral, MPI_COMM_WORLD);
+  }
+  if(!integrals_0) {
+    integrals_0 = integrals;
+  }
+
+  // Save the results (absolute and relative differences with respect to the reference values)
+  if(Utilities::MPI::this_mpi_process(MPI_COMM_WORLD) == 0) {
+    std::array<std::ofstream*, 3> outputs = {&output_integral_rho, &output_integral_rhoE, &output_integral_eta};
+    for(unsigned i = 0; i < integrals.size(); ++i) {
+      *(outputs[i]) << std::setprecision(12)
+                    << std::setw(35) << std::left << time
+                    << std::setw(35) << std::left << integrals[i]
+                    << std::setw(35) << std::left << std::abs(integrals[i] - (*integrals_0)[i])
+                    << std::setw(35) << std::left << std::abs(integrals[i] - (*integrals_0)[i])/std::abs((*integrals_0)[i])
+                    << std::endl;
+    }
+
+    output_max_velocity << std::setprecision(12)
+                        << std::setw(35) << std::left << time
+                        << std::setw(35) << std::left << max_velocity
+                        << std::endl;
+  }
+}
+
 
 //////////////////////////////////////////////////////////////
 /*---- ROUTINE THAT EFFECTIVELY PERFORMS THE TIME LOOP ---*/
@@ -1390,6 +1511,9 @@ void EulerSolver<dim>::run(const bool verbose,
   }
   else {
     output_results(n);
+  }
+  if(integral_analysis) {
+    analyze_integral_quantities(time, get_max_velocity());
   }
 
   // Set some potential parameters for time saving
@@ -1532,6 +1656,9 @@ void EulerSolver<dim>::run(const bool verbose,
     const auto max_Cu_per_direction = compute_max_Cu_per_direction();
     for(unsigned d = 0; d < dim; ++d) {
       pcout << "CFL_u_" << direction_names[d] << " = " << max_Cu_per_direction[d] << std::endl;
+    }
+    if(integral_analysis) {
+      analyze_integral_quantities(time, max_velocity);
     }
 
     // Recompute time step if needed
