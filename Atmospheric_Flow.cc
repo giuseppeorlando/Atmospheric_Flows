@@ -125,6 +125,7 @@ protected:
                                                         internal energy ('direct', 'defect correction' or 'CG') */
   Number                           atol_mass;      /*!< Absolute tolerance for the mass matrices (CG) */
   Number                           rtol_mass;      /*!< Relative tolerance for the mass matrices (CG) */
+  const std::array<std::string, 3> mass_quadrature; /*!< Quadratures for the mass matrices ('inverse' or 'exact') */
   std::array<unsigned long, 3>     tot_mass_iters; /*!< Total number of CG iterations for each mass matrix */
   std::array<unsigned long, 3>     n_mass_solves;  /*!< Total number of CG solves for each mass matrix */
 
@@ -388,6 +389,7 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
   mass_solver{{data.mass_solver_density, data.mass_solver_velocity, data.mass_solver_energy}},
   atol_mass(static_cast<Number>(data.atol_mass)),
   rtol_mass(static_cast<Number>(data.rtol_mass)),
+  mass_quadrature{{data.mass_quadrature_density, data.mass_quadrature_velocity, data.mass_quadrature_energy}},
   tot_mass_iters{},
   n_mass_solves{},
   /*--- Space discretization ---*/
@@ -472,6 +474,12 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
       dt_tau_aux_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
       dt_tau_vel_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
       dt_tau_vel_aux_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
+    }
+
+    // The exact quadrature for a mass matrix requires the mass matrix itself (not only its cellwise inverse)
+    for(unsigned m = 0; m < 3; ++m) {
+      AssertThrow(mass_solver[m] != "direct" || mass_quadrature[m] == "inverse",
+                  ExcMessage("The 'exact' quadrature for a mass matrix requires 'defect correction' or 'CG' as its solver"));
     }
 
     // Check time step coherence
@@ -902,6 +910,8 @@ void EulerSolver<dim>::initialize() {
 //   inverse is affected by a (systematic) round-off error which accumulates along the time steps;
 // - 'CG': conjugate gradient (without preconditioner), starting from zero, with convergence
 //   ||M x - b|| < atol_mass + rtol_mass*||b||.
+// In 'defect correction' and 'CG', the mass matrix is computed with the quadrature of the cellwise inverse
+// ('inverse') or with the one of the cell terms ('exact'), see 'mass_quadrature_*' in the parameter file.
 //
 template<unsigned dim>
 void EulerSolver<dim>::solve_mass(Vec& x, const Vec& b) {
@@ -1765,6 +1775,8 @@ void EulerSolver<dim>::run(const bool verbose,
         << std::endl;
   pcout << "Mass solvers (density, velocity, energy): "
         << mass_solver[0] << ", " << mass_solver[1] << ", " << mass_solver[2] << std::endl;
+  pcout << "Quadratures for the mass matrices (density, velocity, energy): "
+        << mass_quadrature[0] << ", " << mass_quadrature[1] << ", " << mass_quadrature[2] << std::endl;
   const std::array<std::string, 3> mass_names = {{"density", "velocity", "energy"}};
   for(unsigned m = 0; m < 3; ++m) {
     if(mass_solver[m] == "CG") {

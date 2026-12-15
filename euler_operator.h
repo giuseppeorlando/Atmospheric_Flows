@@ -205,8 +205,10 @@ namespace Atmospheric_Flow {
     /**
      * Action of the mass matrix whose inverse is applied by 'vmult' outside the implicit pressure system
      * (density, velocity weighted by 'rho_for_fixed', internal energy with 1/(gamma - 1)),
-     * computed with the same quadrature of the cellwise inverse (fe_degree + 1 points).
-     * It is used for the defect correction x <- x + M^{-1}(b - M x) and for the solution with CG
+     * computed with the same quadrature of the cellwise inverse (fe_degree + 1 points) or, if required separately
+     * for each mass matrix, with the quadrature of the cell terms (n_q_points_1d points), which is exact also
+     * for the coefficient 'rho_for_fixed' and for a curved mapping. It is used for the defect correction
+     * x <- x + M^{-1}(b - M x) and for the solution with CG
      * @return dst destination vector
      * @param src vector to which apply the mass matrix
      */
@@ -277,6 +279,10 @@ namespace Atmospheric_Flow {
     Number inv_gamma_m1; /*!< Inverse gamma - 1 */
     Number inv_Gamma;    /*!< gamma/(gamma - 1) */
     Number inv_Ro;       /*!< Inverse of Rossby number */
+
+    bool exact_mass_rho, /*!< Flags to compute the mass matrices of density, velocity and internal energy */
+         exact_mass_u,   /*!< in 'vmult_mass' with the quadrature of the cell terms (n_q_points_1d points) */
+         exact_mass_p;   /*!< instead of the one of the cellwise inverse (fe_degree + 1 points) */
 
     Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> e_k; /*!< Unit normal vector along vertical direction */
     Tensor<2, EquationData::n_comp_u, VectorizedArray<Number>> identity; /*!< Identity tensor */
@@ -601,7 +607,8 @@ namespace Atmospheric_Flow {
     gamma_m1(static_cast<Number>(EquationData::Cp_Cv) - static_cast<Number>(1.0)),
     inv_gamma_m1(static_cast<Number>(1.0)/gamma_m1),
     inv_Gamma(static_cast<Number>(EquationData::Cp_Cv)*inv_gamma_m1),
-    inv_Ro()
+    inv_Ro(),
+    exact_mass_rho(false), exact_mass_u(false), exact_mass_p(false)
     {
       // We create auxiliary vectors and tensors that will never change
       // independently on the stage, so we declare it once and for all
@@ -644,7 +651,10 @@ namespace Atmospheric_Flow {
     gamma_m1(static_cast<Number>(EquationData::Cp_Cv) - static_cast<Number>(1.0)),
     inv_gamma_m1(static_cast<Number>(1.0)/gamma_m1),
     inv_Gamma(static_cast<Number>(EquationData::Cp_Cv)*inv_gamma_m1),
-    inv_Ro(coriolis_force ? static_cast<Number>(1.0)/Ro : static_cast<Number>(0.0))
+    inv_Ro(coriolis_force ? static_cast<Number>(1.0)/Ro : static_cast<Number>(0.0)),
+    exact_mass_rho(data.mass_quadrature_density == "exact"),
+    exact_mass_u(data.mass_quadrature_velocity == "exact"),
+    exact_mass_p(data.mass_quadrature_energy == "exact")
     {
       // We create auxiliary vectors and tensors that will never change
       // independently on the stage, so we declare it once and for all
@@ -2212,8 +2222,8 @@ namespace Atmospheric_Flow {
     }
   }
 
-  // Assemble the mass matrix associated to the current stage, with the same coefficients
-  // and the same quadrature of the cellwise inverse (see 'vmult_mass')
+  // Assemble the mass matrix associated to the current stage, with the same coefficients of the cellwise inverse
+  // and with its quadrature or with the quadrature of the cell terms (see 'vmult_mass')
   //
   template<unsigned dim,
            unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
@@ -2251,20 +2261,40 @@ namespace Atmospheric_Flow {
     const auto no_coeff_data = [](const unsigned) {};
 
     // Quadrature with fe_degree + 1 points (indices 2, 3, 4, as for the cellwise inverse)
+    // or with n_q_points_1d points (index 0, as for the cell terms) if the exact quadrature is required
     if(Euler_stage == EquationData::RHO_INDEX_SYSTEM) {
       const auto coeff = [](const unsigned) { return make_vectorized_array<Number>(1.0); };
-      FEEvaluation<dim, fe_degree_rho, fe_degree_rho + 1, 1, Number> phi(data, EquationData::RHO_INDEX_DOF, 3);
-      local_mass(phi, no_coeff_data, coeff);
+      if(exact_mass_rho) {
+        FEEvaluation<dim, fe_degree_rho, n_q_points_1d, 1, Number> phi(data, EquationData::RHO_INDEX_DOF, 0);
+        local_mass(phi, no_coeff_data, coeff);
+      }
+      else {
+        FEEvaluation<dim, fe_degree_rho, fe_degree_rho + 1, 1, Number> phi(data, EquationData::RHO_INDEX_DOF, 3);
+        local_mass(phi, no_coeff_data, coeff);
+      }
     }
     else if(Euler_stage == EquationData::U_INDEX_SYSTEM) {
-      FEEvaluation<dim, fe_degree_u, fe_degree_u + 1, EquationData::n_comp_u, Number> phi(data, EquationData::U_INDEX_DOF, 2);
-      FEEvaluation<dim, fe_degree_rho, fe_degree_u + 1, 1, Number> phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF, 2);
-      local_mass_velocity(phi, phi_rho_for_fixed);
+      if(exact_mass_u) {
+        FEEvaluation<dim, fe_degree_u, n_q_points_1d, EquationData::n_comp_u, Number> phi(data, EquationData::U_INDEX_DOF, 0);
+        FEEvaluation<dim, fe_degree_rho, n_q_points_1d, 1, Number> phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF, 0);
+        local_mass_velocity(phi, phi_rho_for_fixed);
+      }
+      else {
+        FEEvaluation<dim, fe_degree_u, fe_degree_u + 1, EquationData::n_comp_u, Number> phi(data, EquationData::U_INDEX_DOF, 2);
+        FEEvaluation<dim, fe_degree_rho, fe_degree_u + 1, 1, Number> phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF, 2);
+        local_mass_velocity(phi, phi_rho_for_fixed);
+      }
     }
     else if(Euler_stage == EquationData::P_INDEX_SYSTEM) {
       const auto coeff = [this](const unsigned) { return make_vectorized_array<Number>(inv_gamma_m1); };
-      FEEvaluation<dim, fe_degree_p, fe_degree_p + 1, 1, Number> phi(data, EquationData::P_INDEX_DOF, 4);
-      local_mass(phi, no_coeff_data, coeff);
+      if(exact_mass_p) {
+        FEEvaluation<dim, fe_degree_p, n_q_points_1d, 1, Number> phi(data, EquationData::P_INDEX_DOF, 0);
+        local_mass(phi, no_coeff_data, coeff);
+      }
+      else {
+        FEEvaluation<dim, fe_degree_p, fe_degree_p + 1, 1, Number> phi(data, EquationData::P_INDEX_DOF, 4);
+        local_mass(phi, no_coeff_data, coeff);
+      }
     }
     else {
       Assert(false, ExcInternalError());

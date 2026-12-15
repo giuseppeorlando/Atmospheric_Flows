@@ -129,6 +129,9 @@ namespace RunTimeParameters {
                 mass_solver_energy;
     double      atol_mass;            /*!< Absolute tolerance for the mass matrices (CG) */
     double      rtol_mass;            /*!< Relative tolerance for the mass matrices (CG) */
+    std::string mass_quadrature_density,  /*!< Quadrature for the mass matrices of density, velocity */
+                mass_quadrature_velocity, /*!< and internal energy ('inverse' or 'exact') */
+                mass_quadrature_energy;
 
     /*--- Parameters related to the output ---*/
     bool        verbose;         /*!< Choose if being verbose or not */
@@ -373,6 +376,14 @@ namespace RunTimeParameters {
                         "1e-14",
                         Patterns::Double(0.0),
                         "The relative tolerance for the mass matrices (only 'CG').");
+      for(const std::string variable: {"density", "velocity", "energy"}) {
+        prm.declare_entry("mass_quadrature_" + variable,
+                          "inverse",
+                          Patterns::Selection("inverse|exact"),
+                          "The quadrature for the mass matrix of the " + variable + " (only 'defect correction' and 'CG'): "
+                          "'inverse' (degree + 1 Gauss points, as for the cellwise inverse) or "
+                          "'exact' (quadrature of the cell terms, exact also for a curved mapping).");
+      }
     }
     prm.leave_subsection();
 
@@ -546,6 +557,9 @@ namespace RunTimeParameters {
       mass_solver_energy   = prm.get("mass_solver_energy");
       atol_mass            = prm.get_double("atol_mass");
       rtol_mass            = prm.get_double("rtol_mass");
+      mass_quadrature_density  = prm.get("mass_quadrature_density");
+      mass_quadrature_velocity = prm.get("mass_quadrature_velocity");
+      mass_quadrature_energy   = prm.get("mass_quadrature_energy");
     }
     prm.leave_subsection();
 
