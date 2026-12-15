@@ -174,6 +174,12 @@ The global parameters (file passed with `-p`) include
   - Linear solver convergence: `||Ax - b|| < atol_iterative + rtol_iterative * ||b||`.
     For dimensional simulations, `||b||` is dominated by the hydrostatic background state, so that
     `rtol_iterative` has to be very small and `atol_iterative` determines the accuracy (see the examples)
+- Solution of the systems with the mass matrices, i.e. the updates of density, velocity and internal energy
+  outside the implicit pressure system, separately for each matrix
+  (`mass_solver_density`, `mass_solver_velocity`, `mass_solver_energy`):
+  - `direct` (default): cellwise inverse
+  - `defect correction`: cellwise inverse plus one step `x <- x + M^{-1}(b - M x)`, which removes the round-off
+    error of the cellwise inverse accumulating along the time steps (e.g., in the integrals of density and total energy)
 
 ### Mountain test cases
 

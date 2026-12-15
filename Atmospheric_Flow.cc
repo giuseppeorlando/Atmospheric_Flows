@@ -120,6 +120,10 @@ protected:
   Number   atol_iterative; /*!< Auxiliary variable for the absolute tolerance of linear solvers */
   Number   rtol_iterative; /*!< Auxiliary variable for the relative tolerance of linear solvers */
 
+  // Auxiliary variables for the systems with the mass matrices (updates of density, velocity and internal energy)
+  const std::array<std::string, 3> mass_solver; /*!< Solvers for the mass matrices of density, velocity and
+                                                     internal energy ('direct' or 'defect correction') */
+
   // Domain discretization
   parallel::distributed::Triangulation<dim> triangulation; /*!< The variable which stores the mesh */
 
@@ -338,6 +342,8 @@ private:
   // Auxiliary routines to numerically solve the problem
   void update_density(); // Function to update the density
 
+  void solve_mass(Vec& x, const Vec& b); // Solve M x = b for the mass matrix of the current stage
+
   void pressure_fixed_point(); // Function to compute the pressure in the fixed point loop
 
   void update_velocity(); // Function to compute the velocity in the fixed point loop
@@ -375,6 +381,7 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
   max_its(data.max_iterations),
   atol_iterative(static_cast<Number>(data.atol_iterative)),
   rtol_iterative(static_cast<Number>(data.rtol_iterative)),
+  mass_solver{{data.mass_solver_density, data.mass_solver_velocity, data.mass_solver_energy}},
   /*--- Space discretization ---*/
   triangulation(MPI_COMM_WORLD,
                 parallel::distributed::Triangulation<dim>::limit_level_difference_at_vertices,
@@ -878,6 +885,32 @@ void EulerSolver<dim>::initialize() {
 /*---- AUXILIARY ROUTINES TO NUMERICALLY SOLVE THE CONSERVATION LAWS ---*/
 /////////////////////////////////////////////////////////////
 
+// @sect{<code>EulerSolver::solve_mass</code>}
+
+// Solve the system with the mass matrix of the current stage (density, velocity weighted by
+// 'rho_for_fixed', internal energy) according to the corresponding 'mass_solver':
+// - 'direct': cellwise inverse (as in the main solver);
+// - 'defect correction': cellwise inverse plus one step x <- x + M^{-1}(b - M x), since the cellwise
+//   inverse is affected by a (systematic) round-off error which accumulates along the time steps.
+//
+template<unsigned dim>
+void EulerSolver<dim>::solve_mass(Vec& x, const Vec& b) {
+  // Index of the mass matrix of the current stage (0: density, 1: velocity, 2: internal energy)
+  const unsigned stage = euler_matrix.get_Euler_stage();
+  const unsigned m     = (stage == EquationData::RHO_INDEX_SYSTEM) ? 0 :
+                         ((stage == EquationData::U_INDEX_SYSTEM) ? 1 : 2);
+
+  euler_matrix.vmult(x, b);
+  if(mass_solver[m] == "defect correction") {
+    Vec res(b);
+    euler_matrix.vmult_mass(res, x);
+    res.sadd(static_cast<Number>(-1.0), static_cast<Number>(1.0), b);
+    Vec corr(x);
+    euler_matrix.vmult(corr, res);
+    x.add(static_cast<Number>(1.0), corr);
+  }
+}
+
 // @sect{<code>EulerSolver::update_density</code>}
 
 // This implements the update of the density
@@ -901,7 +934,7 @@ void EulerSolver<dim>::update_density() {
   euler_matrix.vmult_rhs_density(rhs_rho, vectors_rhs_density_equation);
 
   // 'Solve' the system for the density
-  euler_matrix.vmult(rho_s[IMEX_stage - 1], rhs_rho);
+  solve_mass(rho_s[IMEX_stage - 1], rhs_rho);
 }
 
 // @sect{<code>EulerSolver::pressure_fixed_point</code>}
@@ -1061,14 +1094,14 @@ void EulerSolver<dim>::update_velocity() {
   // 'Solve' the system for the velocity. For the R2 formulation of the rotation term,
   // the Coriolis force at the current stage is included through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}
   if(IMEX_stage <= n_stages) {
-    euler_matrix.vmult(u_fixed, rhs_u);
+    solve_mass(u_fixed, rhs_u);
     if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R2) {
       const Vec u_fixed_no_rotation(u_fixed);
       euler_matrix.vmult_inverse_rotation(u_fixed, u_fixed_no_rotation);
     }
   }
   else {
-    euler_matrix.vmult(u_s.back(), rhs_u);
+    solve_mass(u_s.back(), rhs_u);
   }
 }
 
@@ -1098,7 +1131,7 @@ void EulerSolver<dim>::update_pressure() {
   euler_matrix.vmult_rhs_energy(rhs_pres, vectors_rhs_energy_equation);
 
   // 'Solve' the system for the pressure
-  euler_matrix.vmult(pres_s.front(), rhs_pres);
+  solve_mass(pres_s.front(), rhs_pres);
 }
 
 
@@ -1701,6 +1734,8 @@ void EulerSolver<dim>::run(const bool verbose,
   pcout << "Average fixed point iterations: "
         << static_cast<Number>(tot_fixed_point_iters)/((n_stages - 1)*n)
         << std::endl;
+  pcout << "Mass solvers (density, velocity, energy): "
+        << mass_solver[0] << ", " << mass_solver[1] << ", " << mass_solver[2] << std::endl;
   if(n_files_.empty() && dt_save_.empty()) {
     if(n % output_interval != 0) {
       verbose_cout << "Plotting final solution" << std::endl;

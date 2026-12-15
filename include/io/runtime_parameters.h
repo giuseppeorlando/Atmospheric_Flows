@@ -123,6 +123,11 @@ namespace RunTimeParameters {
     double   atol_iterative; /*!< Absolute tolerance for the linear solver */
     double   rtol_iterative; /*!< Relative tolerance for the linear solver */
 
+    /*--- Parameters related to the systems with the mass matrices (density, velocity, internal energy) ---*/
+    std::string mass_solver_density,  /*!< Solver for the mass matrices of density, velocity */
+                mass_solver_velocity, /*!< and internal energy ('direct' or 'defect correction') */
+                mass_solver_energy;
+
     /*--- Parameters related to the output ---*/
     bool        verbose;         /*!< Choose if being verbose or not */
     unsigned    output_interval; /*!< Set how often save the fields */
@@ -350,6 +355,14 @@ namespace RunTimeParameters {
                         "1e-12",
                         Patterns::Double(0.0),
                         "The relative tolerance for the linear solver.");
+      for(const std::string variable: {"density", "velocity", "energy"}) {
+        prm.declare_entry("mass_solver_" + variable,
+                          "direct",
+                          Patterns::Selection("direct|defect correction"),
+                          "The solver for the system with the mass matrix of the " + variable + " "
+                          "(update outside the implicit pressure system): 'direct' (cellwise inverse) or "
+                          "'defect correction' (cellwise inverse + one step x <- x + M^{-1}(b - M x)).");
+      }
     }
     prm.leave_subsection();
 
@@ -518,6 +531,9 @@ namespace RunTimeParameters {
       max_iterations = prm.get_integer("max_iterations");
       atol_iterative = prm.get_double("atol_iterative");
       rtol_iterative = prm.get_double("rtol_iterative");
+      mass_solver_density  = prm.get("mass_solver_density");
+      mass_solver_velocity = prm.get("mass_solver_velocity");
+      mass_solver_energy   = prm.get("mass_solver_energy");
     }
     prm.leave_subsection();
 
