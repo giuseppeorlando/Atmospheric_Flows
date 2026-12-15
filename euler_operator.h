@@ -206,7 +206,7 @@ namespace Atmospheric_Flow {
      * Action of the mass matrix whose inverse is applied by 'vmult' outside the implicit pressure system
      * (density, velocity weighted by 'rho_for_fixed', internal energy with 1/(gamma - 1)),
      * computed with the same quadrature of the cellwise inverse (fe_degree + 1 points).
-     * It is used for the defect correction x <- x + M^{-1}(b - M x)
+     * It is used for the defect correction x <- x + M^{-1}(b - M x) and for the solution with CG
      * @return dst destination vector
      * @param src vector to which apply the mass matrix
      */
