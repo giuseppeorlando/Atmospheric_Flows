@@ -133,6 +133,7 @@ namespace RunTimeParameters {
     std::string mass_quadrature_density,  /*!< Quadrature for the mass matrices of density, velocity */
                 mass_quadrature_velocity, /*!< and internal energy ('inverse' or 'exact') */
                 mass_quadrature_energy;
+    std::string mass_quadrature_preconditioner; /*!< Quadrature for the Jacobi preconditioner ('same', 'inverse' or 'exact') */
 
     /*--- Parameters related to the output ---*/
     bool        verbose;         /*!< Choose if being verbose or not */
@@ -390,6 +391,11 @@ namespace RunTimeParameters {
                           "'inverse' (degree + 1 Gauss points, as for the cellwise inverse) or "
                           "'exact' (quadrature of the cell terms, exact also for a curved mapping).");
       }
+      prm.declare_entry("mass_quadrature_preconditioner",
+                        "same",
+                        Patterns::Selection("same|inverse|exact"),
+                        "The quadrature for the diagonal of the mass matrices (only 'CG' with 'Jacobi'): "
+                        "'same' (as the corresponding mass matrix), 'inverse' or 'exact' (for all the mass matrices).");
     }
     prm.leave_subsection();
 
@@ -567,6 +573,7 @@ namespace RunTimeParameters {
       mass_quadrature_density  = prm.get("mass_quadrature_density");
       mass_quadrature_velocity = prm.get("mass_quadrature_velocity");
       mass_quadrature_energy   = prm.get("mass_quadrature_energy");
+      mass_quadrature_preconditioner = prm.get("mass_quadrature_preconditioner");
     }
     prm.leave_subsection();
 

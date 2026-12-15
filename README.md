@@ -185,6 +185,8 @@ The global parameters (file passed with `-p`) include
   - Quadrature of each mass matrix (`mass_quadrature_density`, `mass_quadrature_velocity`, `mass_quadrature_energy`,
     only for `defect correction` and `CG`): `inverse` (default, `degree + 1` Gauss points as for the cellwise inverse)
     or `exact` (quadrature of the cell terms, exact also for the velocity weighted by the density and for a curved mapping)
+  - Quadrature of the diagonal for the `Jacobi` preconditioner (`mass_quadrature_preconditioner`): `same` (default, as the
+    corresponding mass matrix), `inverse` or `exact`
 
 ### Mountain test cases
 

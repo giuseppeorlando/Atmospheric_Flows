@@ -128,6 +128,8 @@ protected:
   Number                           rtol_mass;      /*!< Relative tolerance for the mass matrices (CG) */
   const std::string                mass_preconditioner; /*!< Preconditioner for CG ('block Jacobi', 'Jacobi' or 'none') */
   const std::array<std::string, 3> mass_quadrature; /*!< Quadratures for the mass matrices ('inverse' or 'exact') */
+  const std::string                mass_quadrature_preconditioner; /*!< Quadrature for the Jacobi preconditioner
+                                                                        ('same', 'inverse' or 'exact') */
   std::array<unsigned long, 3>     tot_mass_iters; /*!< Total number of CG iterations for each mass matrix */
   std::array<unsigned long, 3>     n_mass_solves;  /*!< Total number of CG solves for each mass matrix */
 
@@ -393,6 +395,7 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
   rtol_mass(static_cast<Number>(data.rtol_mass)),
   mass_preconditioner(data.mass_preconditioner),
   mass_quadrature{{data.mass_quadrature_density, data.mass_quadrature_velocity, data.mass_quadrature_energy}},
+  mass_quadrature_preconditioner(data.mass_quadrature_preconditioner),
   tot_mass_iters{},
   n_mass_solves{},
   /*--- Space discretization ---*/
@@ -484,6 +487,10 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
       AssertThrow(mass_solver[m] != "direct" || mass_quadrature[m] == "inverse",
                   ExcMessage("The 'exact' quadrature for a mass matrix requires 'defect correction' or 'CG' as its solver"));
     }
+    AssertThrow(mass_quadrature_preconditioner == "same" ||
+                (std::find(mass_solver.begin(), mass_solver.end(), "CG") != mass_solver.end() &&
+                 mass_preconditioner == "Jacobi"),
+                ExcMessage("The quadrature for the preconditioner can be chosen only with 'CG' and mass_preconditioner = 'Jacobi'"));
 
     // Check time step coherence
     if(data.CFL.empty()) {
@@ -1796,7 +1803,9 @@ void EulerSolver<dim>::run(const bool verbose,
   pcout << "Quadratures for the mass matrices (density, velocity, energy): "
         << mass_quadrature[0] << ", " << mass_quadrature[1] << ", " << mass_quadrature[2] << std::endl;
   if(std::find(mass_solver.begin(), mass_solver.end(), "CG") != mass_solver.end()) {
-    pcout << "Preconditioner for CG: " << mass_preconditioner << std::endl;
+    pcout << "Preconditioner for CG: " << mass_preconditioner
+          << (mass_quadrature_preconditioner == "same" ? "" : " (quadrature: " + mass_quadrature_preconditioner + ")")
+          << std::endl;
   }
   const std::array<std::string, 3> mass_names = {{"density", "velocity", "energy"}};
   for(unsigned m = 0; m < 3; ++m) {
