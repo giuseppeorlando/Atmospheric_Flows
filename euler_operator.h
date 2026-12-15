@@ -289,6 +289,9 @@ namespace Atmospheric_Flow {
     bool exact_mass_rho, /*!< Flags to compute the mass matrices of density, velocity and internal energy */
          exact_mass_u,   /*!< in 'vmult_mass' with the quadrature of the cell terms (n_q_points_1d points) */
          exact_mass_p;   /*!< instead of the one of the cellwise inverse (fe_degree + 1 points) */
+    bool exact_prec_rho, /*!< Same flags for the diagonal of the mass matrices in 'compute_diagonal_mass' */
+         exact_prec_u,   /*!< (Jacobi preconditioner) */
+         exact_prec_p;
 
     Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> e_k; /*!< Unit normal vector along vertical direction */
     Tensor<2, EquationData::n_comp_u, VectorizedArray<Number>> identity; /*!< Identity tensor */
@@ -626,7 +629,8 @@ namespace Atmospheric_Flow {
     inv_gamma_m1(static_cast<Number>(1.0)/gamma_m1),
     inv_Gamma(static_cast<Number>(EquationData::Cp_Cv)*inv_gamma_m1),
     inv_Ro(),
-    exact_mass_rho(false), exact_mass_u(false), exact_mass_p(false)
+    exact_mass_rho(false), exact_mass_u(false), exact_mass_p(false),
+    exact_prec_rho(false), exact_prec_u(false), exact_prec_p(false)
     {
       // We create auxiliary vectors and tensors that will never change
       // independently on the stage, so we declare it once and for all
@@ -672,7 +676,13 @@ namespace Atmospheric_Flow {
     inv_Ro(coriolis_force ? static_cast<Number>(1.0)/Ro : static_cast<Number>(0.0)),
     exact_mass_rho(data.mass_quadrature_density == "exact"),
     exact_mass_u(data.mass_quadrature_velocity == "exact"),
-    exact_mass_p(data.mass_quadrature_energy == "exact")
+    exact_mass_p(data.mass_quadrature_energy == "exact"),
+    exact_prec_rho(data.mass_quadrature_preconditioner == "same" ? exact_mass_rho :
+                   data.mass_quadrature_preconditioner == "exact"),
+    exact_prec_u(data.mass_quadrature_preconditioner == "same" ? exact_mass_u :
+                 data.mass_quadrature_preconditioner == "exact"),
+    exact_prec_p(data.mass_quadrature_preconditioner == "same" ? exact_mass_p :
+                 data.mass_quadrature_preconditioner == "exact")
     {
       // We create auxiliary vectors and tensors that will never change
       // independently on the stage, so we declare it once and for all
@@ -2369,10 +2379,10 @@ namespace Atmospheric_Flow {
       }
     };
 
-    // Same quadratures of 'assemble_mass_matrix'
+    // Same quadratures of 'assemble_mass_matrix' (unless otherwise specified for the preconditioner)
     if(Euler_stage == EquationData::RHO_INDEX_SYSTEM) {
       const auto coeff = [](const unsigned) { return make_vectorized_array<Number>(1.0); };
-      if(exact_mass_rho) {
+      if(exact_prec_rho) {
         FEEvaluation<dim, fe_degree_rho, n_q_points_1d, 1, Number> phi(data, EquationData::RHO_INDEX_DOF, 0);
         loop_diagonal(phi, coeff);
       }
@@ -2382,7 +2392,7 @@ namespace Atmospheric_Flow {
       }
     }
     else if(Euler_stage == EquationData::U_INDEX_SYSTEM) {
-      if(exact_mass_u) {
+      if(exact_prec_u) {
         FEEvaluation<dim, fe_degree_u, n_q_points_1d, EquationData::n_comp_u, Number> phi(data, EquationData::U_INDEX_DOF, 0);
         FEEvaluation<dim, fe_degree_rho, n_q_points_1d, 1, Number> phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF, 0);
         loop_diagonal_velocity(phi, phi_rho_for_fixed);
@@ -2395,7 +2405,7 @@ namespace Atmospheric_Flow {
     }
     else if(Euler_stage == EquationData::P_INDEX_SYSTEM) {
       const auto coeff = [this](const unsigned) { return make_vectorized_array<Number>(inv_gamma_m1); };
-      if(exact_mass_p) {
+      if(exact_prec_p) {
         FEEvaluation<dim, fe_degree_p, n_q_points_1d, 1, Number> phi(data, EquationData::P_INDEX_DOF, 0);
         loop_diagonal(phi, coeff);
       }
