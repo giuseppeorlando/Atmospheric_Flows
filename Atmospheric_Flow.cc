@@ -121,8 +121,12 @@ protected:
   Number   rtol_iterative; /*!< Auxiliary variable for the relative tolerance of linear solvers */
 
   // Auxiliary variables for the systems with the mass matrices (updates of density, velocity and internal energy)
-  const std::array<std::string, 3> mass_solver; /*!< Solvers for the mass matrices of density, velocity and
-                                                     internal energy ('direct' or 'defect correction') */
+  const std::array<std::string, 3> mass_solver;    /*!< Solvers for the mass matrices of density, velocity and
+                                                        internal energy ('direct', 'defect correction' or 'CG') */
+  Number                           atol_mass;      /*!< Absolute tolerance for the mass matrices (CG) */
+  Number                           rtol_mass;      /*!< Relative tolerance for the mass matrices (CG) */
+  std::array<unsigned long, 3>     tot_mass_iters; /*!< Total number of CG iterations for each mass matrix */
+  std::array<unsigned long, 3>     n_mass_solves;  /*!< Total number of CG solves for each mass matrix */
 
   // Domain discretization
   parallel::distributed::Triangulation<dim> triangulation; /*!< The variable which stores the mesh */
@@ -382,6 +386,10 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
   atol_iterative(static_cast<Number>(data.atol_iterative)),
   rtol_iterative(static_cast<Number>(data.rtol_iterative)),
   mass_solver{{data.mass_solver_density, data.mass_solver_velocity, data.mass_solver_energy}},
+  atol_mass(static_cast<Number>(data.atol_mass)),
+  rtol_mass(static_cast<Number>(data.rtol_mass)),
+  tot_mass_iters{},
+  n_mass_solves{},
   /*--- Space discretization ---*/
   triangulation(MPI_COMM_WORLD,
                 parallel::distributed::Triangulation<dim>::limit_level_difference_at_vertices,
@@ -891,7 +899,9 @@ void EulerSolver<dim>::initialize() {
 // 'rho_for_fixed', internal energy) according to the corresponding 'mass_solver':
 // - 'direct': cellwise inverse (as in the main solver);
 // - 'defect correction': cellwise inverse plus one step x <- x + M^{-1}(b - M x), since the cellwise
-//   inverse is affected by a (systematic) round-off error which accumulates along the time steps.
+//   inverse is affected by a (systematic) round-off error which accumulates along the time steps;
+// - 'CG': conjugate gradient (without preconditioner), starting from zero, with convergence
+//   ||M x - b|| < atol_mass + rtol_mass*||b||.
 //
 template<unsigned dim>
 void EulerSolver<dim>::solve_mass(Vec& x, const Vec& b) {
@@ -900,15 +910,34 @@ void EulerSolver<dim>::solve_mass(Vec& x, const Vec& b) {
   const unsigned m     = (stage == EquationData::RHO_INDEX_SYSTEM) ? 0 :
                          ((stage == EquationData::U_INDEX_SYSTEM) ? 1 : 2);
 
-  euler_matrix.vmult(x, b);
-  if(mass_solver[m] == "defect correction") {
-    Vec res(b);
-    euler_matrix.vmult_mass(res, x);
-    res.sadd(static_cast<Number>(-1.0), static_cast<Number>(1.0), b);
-    Vec corr(x);
-    euler_matrix.vmult(corr, res);
-    x.add(static_cast<Number>(1.0), corr);
+  if(mass_solver[m] != "CG") {
+    euler_matrix.vmult(x, b);
+    if(mass_solver[m] == "defect correction") {
+      Vec res(b);
+      euler_matrix.vmult_mass(res, x);
+      res.sadd(static_cast<Number>(-1.0), static_cast<Number>(1.0), b);
+      Vec corr(x);
+      euler_matrix.vmult(corr, res);
+      x.add(static_cast<Number>(1.0), corr);
+    }
+    return;
   }
+
+  // Thin wrapper to use the mass matrix in SolverCG
+  struct MassMatrix {
+    const MatrixType& op;
+    void vmult(Vec& dst, const Vec& src) const {
+      op.vmult_mass(dst, src);
+    }
+  } mass{euler_matrix};
+
+  SolverControl solver_control(max_its, atol_mass + rtol_mass*b.l2_norm(), false, true);
+  SolverCG<Vec> cg(solver_control);
+
+  x = static_cast<Number>(0.0);
+  cg.solve(mass, x, b, PreconditionIdentity());
+  tot_mass_iters[m] += solver_control.last_step();
+  n_mass_solves[m]++;
 }
 
 // @sect{<code>EulerSolver::update_density</code>}
@@ -1736,6 +1765,13 @@ void EulerSolver<dim>::run(const bool verbose,
         << std::endl;
   pcout << "Mass solvers (density, velocity, energy): "
         << mass_solver[0] << ", " << mass_solver[1] << ", " << mass_solver[2] << std::endl;
+  const std::array<std::string, 3> mass_names = {{"density", "velocity", "energy"}};
+  for(unsigned m = 0; m < 3; ++m) {
+    if(mass_solver[m] == "CG") {
+      pcout << "Average CG iterations for the mass matrix of the " << mass_names[m] << ": "
+            << static_cast<double>(tot_mass_iters[m])/std::max(n_mass_solves[m], 1ul) << std::endl;
+    }
+  }
   if(n_files_.empty() && dt_save_.empty()) {
     if(n % output_interval != 0) {
       verbose_cout << "Plotting final solution" << std::endl;

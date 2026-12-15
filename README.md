@@ -180,6 +180,7 @@ The global parameters (file passed with `-p`) include
   - `direct` (default): cellwise inverse
   - `defect correction`: cellwise inverse plus one step `x <- x + M^{-1}(b - M x)`, which removes the round-off
     error of the cellwise inverse accumulating along the time steps (e.g., in the integrals of density and total energy)
+  - `CG`: conjugate gradient with convergence `||Mx - b|| < atol_mass + rtol_mass * ||b||` (common to all the matrices)
 
 ### Mountain test cases
 

@@ -125,8 +125,10 @@ namespace RunTimeParameters {
 
     /*--- Parameters related to the systems with the mass matrices (density, velocity, internal energy) ---*/
     std::string mass_solver_density,  /*!< Solver for the mass matrices of density, velocity */
-                mass_solver_velocity, /*!< and internal energy ('direct' or 'defect correction') */
+                mass_solver_velocity, /*!< and internal energy ('direct', 'defect correction' or 'CG') */
                 mass_solver_energy;
+    double      atol_mass;            /*!< Absolute tolerance for the mass matrices (CG) */
+    double      rtol_mass;            /*!< Relative tolerance for the mass matrices (CG) */
 
     /*--- Parameters related to the output ---*/
     bool        verbose;         /*!< Choose if being verbose or not */
@@ -358,11 +360,19 @@ namespace RunTimeParameters {
       for(const std::string variable: {"density", "velocity", "energy"}) {
         prm.declare_entry("mass_solver_" + variable,
                           "direct",
-                          Patterns::Selection("direct|defect correction"),
+                          Patterns::Selection("direct|defect correction|CG"),
                           "The solver for the system with the mass matrix of the " + variable + " "
-                          "(update outside the implicit pressure system): 'direct' (cellwise inverse) or "
-                          "'defect correction' (cellwise inverse + one step x <- x + M^{-1}(b - M x)).");
+                          "(update outside the implicit pressure system): 'direct' (cellwise inverse), "
+                          "'defect correction' (cellwise inverse + one step x <- x + M^{-1}(b - M x)) or 'CG'.");
       }
+      prm.declare_entry("atol_mass",
+                        "0.0",
+                        Patterns::Double(0.0),
+                        "The absolute tolerance for the mass matrices (only 'CG').");
+      prm.declare_entry("rtol_mass",
+                        "1e-14",
+                        Patterns::Double(0.0),
+                        "The relative tolerance for the mass matrices (only 'CG').");
     }
     prm.leave_subsection();
 
@@ -534,6 +544,8 @@ namespace RunTimeParameters {
       mass_solver_density  = prm.get("mass_solver_density");
       mass_solver_velocity = prm.get("mass_solver_velocity");
       mass_solver_energy   = prm.get("mass_solver_energy");
+      atol_mass            = prm.get_double("atol_mass");
+      rtol_mass            = prm.get_double("rtol_mass");
     }
     prm.leave_subsection();
 
