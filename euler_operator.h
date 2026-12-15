@@ -203,6 +203,16 @@ namespace Atmospheric_Flow {
     void vmult_inverse_rotation(Vec& dst, const Vec& src) const;
 
     /**
+     * Action of the mass matrix whose inverse is applied by 'vmult' outside the implicit pressure system
+     * (density, velocity weighted by 'rho_for_fixed', internal energy with 1/(gamma - 1)),
+     * computed with the same quadrature of the cellwise inverse (fe_degree + 1 points).
+     * It is used for the defect correction x <- x + M^{-1}(b - M x)
+     * @return dst destination vector
+     * @param src vector to which apply the mass matrix
+     */
+    void vmult_mass(Vec& dst, const Vec& src) const;
+
+    /**
      * Overriden function to compute the diagonal for several (possible) preconditioners
      */
     virtual void compute_diagonal() override;
@@ -475,6 +485,18 @@ namespace Atmospheric_Flow {
                                                  Vec&                                 dst,
                                                  const Vec&                           src,
                                                  const std::pair<unsigned, unsigned>& cell_range) const;
+
+    /**
+     * Apply the mass matrix associated to the current 'Euler_stage' (see vmult_mass)
+     * @param data matrix-free infrastructure with all data
+     * @return dst destination vector
+     * @param src vector to which apply the operator
+     * @param cell_range range of cells to be locally assembled
+     */
+    void assemble_mass_matrix(const MatrixFree<dim, Number>&       data,
+                              Vec&                                 dst,
+                              const Vec&                           src,
+                              const std::pair<unsigned, unsigned>& cell_range) const;
 
     // Assembler function for the 'C' matrix
     /**
@@ -2188,6 +2210,80 @@ namespace Atmospheric_Flow {
 
       phi.set_dof_values(dst);
     }
+  }
+
+  // Assemble the mass matrix associated to the current stage, with the same coefficients
+  // and the same quadrature of the cellwise inverse (see 'vmult_mass')
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  assemble_mass_matrix(const MatrixFree<dim, Number>&       data,
+                       Vec&                                 dst,
+                       const Vec&                           src,
+                       const std::pair<unsigned, unsigned>& cell_range) const {
+    // Action of the local mass matrix with coefficient 'coeff' at the quadrature points
+    // ('read_coeff' reads the data needed for the coefficient on the current cell)
+    const auto local_mass = [&](auto& phi, const auto& read_coeff, const auto& coeff) {
+      for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
+        read_coeff(cell);
+        phi.reinit(cell);
+        phi.gather_evaluate(src, EvaluationFlags::values);
+        for(const unsigned q : phi.quadrature_point_indices()) {
+          phi.submit_value(coeff(q)*phi.get_value(q), q);
+        }
+        phi.integrate_scatter(EvaluationFlags::values, dst);
+      }
+    };
+    const auto local_mass_velocity = [&](auto& phi, auto& phi_rho_for_fixed) {
+      local_mass(phi,
+                 [&](const unsigned cell) {
+                   phi_rho_for_fixed.reinit(cell);
+                   phi_rho_for_fixed.gather_evaluate(rho_for_fixed, EvaluationFlags::values);
+                 },
+                 [&](const unsigned q) { return phi_rho_for_fixed.get_value(q); });
+    };
+    const auto no_coeff_data = [](const unsigned) {};
+
+    // Quadrature with fe_degree + 1 points (indices 2, 3, 4, as for the cellwise inverse)
+    if(Euler_stage == EquationData::RHO_INDEX_SYSTEM) {
+      const auto coeff = [](const unsigned) { return make_vectorized_array<Number>(1.0); };
+      FEEvaluation<dim, fe_degree_rho, fe_degree_rho + 1, 1, Number> phi(data, EquationData::RHO_INDEX_DOF, 3);
+      local_mass(phi, no_coeff_data, coeff);
+    }
+    else if(Euler_stage == EquationData::U_INDEX_SYSTEM) {
+      FEEvaluation<dim, fe_degree_u, fe_degree_u + 1, EquationData::n_comp_u, Number> phi(data, EquationData::U_INDEX_DOF, 2);
+      FEEvaluation<dim, fe_degree_rho, fe_degree_u + 1, 1, Number> phi_rho_for_fixed(data, EquationData::RHO_INDEX_DOF, 2);
+      local_mass_velocity(phi, phi_rho_for_fixed);
+    }
+    else if(Euler_stage == EquationData::P_INDEX_SYSTEM) {
+      const auto coeff = [this](const unsigned) { return make_vectorized_array<Number>(inv_gamma_m1); };
+      FEEvaluation<dim, fe_degree_p, fe_degree_p + 1, 1, Number> phi(data, EquationData::P_INDEX_DOF, 4);
+      local_mass(phi, no_coeff_data, coeff);
+    }
+    else {
+      Assert(false, ExcInternalError());
+    }
+  }
+
+  // Action of the mass matrix associated to the current stage
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  vmult_mass(Vec& dst, const Vec& src) const {
+    this->data->cell_loop(&EULEROperator::assemble_mass_matrix,
+                          this, dst, src, true);
   }
 
   // Assemble cell term for the contribution due to internal energy
