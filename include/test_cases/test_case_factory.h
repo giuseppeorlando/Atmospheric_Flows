@@ -19,6 +19,7 @@
 #include "mountain/ic_3D_mountain.h"
 #include "mountain/Rayleigh_damping.h"
 #include "IGW/ic_IGW.h"
+#include "steady/ic_steady_atmosphere.h"
 
 #include <filesystem>
 namespace fs = std::filesystem;
@@ -40,6 +41,9 @@ make_test_case(const std::string& tc_name,
   else if(tc_name == "inertia-gravity waves") {
     return std::make_unique<IGWTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
   }
+  else if(tc_name == "steady atmosphere") {
+    return std::make_unique<SteadyAtmosphereTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
+  }
 
   AssertThrow(false,
               dealii::ExcMessage("Unknown test case: " + tc_name));
@@ -57,6 +61,9 @@ void print_help_test_case(const std::string& tc_name) {
   }
   else if(tc_name == "inertia-gravity waves") {
     return print_help_tc<RunTimeParameters::IGWParameters>();
+  }
+  else if(tc_name == "steady atmosphere") {
+    return print_help_tc<RunTimeParameters::SteadyParameters>();
   }
 
   AssertThrow(false,

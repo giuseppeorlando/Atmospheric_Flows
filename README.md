@@ -96,6 +96,7 @@ are read from the file indicated by `test_case_parameters`.
 |---|---|---|---|
 | `3D mountain` | Flow over a mountain (background state with constant buoyancy frequency or isothermal) | 3 | `include/test_cases/mountain/ic_3D_mountain.h` |
 | `inertia-gravity waves` | Perturbation of the (potential) temperature (background state isothermal or with constant buoyancy frequency) | 2 | `include/test_cases/IGW/ic_IGW.h` |
+| `steady atmosphere` | Hydrostatic background state (isothermal or with constant buoyancy frequency) at rest or with uniform horizontal velocity, to verify its preservation | 2, 3 | `include/test_cases/steady/ic_steady_atmosphere.h` |
 
 The hydrostatic background states shared by the test cases are implemented in `include/test_cases/background_state.h`.
 
@@ -117,6 +118,7 @@ mpirun -np 20 ./Atmospheric_Flow -p include/test_cases/mountain/parameter-file_3
 | `include/test_cases/IGW/parameter-file_IGW_planetary_scale.prm` | Inertia-gravity waves at planetary scale (isothermal background state) | 2 |
 | `include/test_cases/mountain/parameter-file_3D_nonhydrostatic.prm` | Mountain, non-hydrostatic regime (small domain, constant buoyancy frequency) | 3 |
 | `include/test_cases/mountain/parameter-file_3D_hydrostatic.prm` | Mountain, hydrostatic regime (larger domain, isothermal atmosphere) | 3 |
+| `include/test_cases/steady/parameter-file_steady_isothermal.prm` | Isothermal atmosphere at rest | 2 |
 
 All these examples are dimensional simulations, for which the tolerance of the linear solvers is absolute
 (see [Global parameters](#global-parameters)).

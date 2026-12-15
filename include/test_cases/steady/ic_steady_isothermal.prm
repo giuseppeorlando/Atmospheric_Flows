@@ -1,0 +1,7 @@
+subsection Physical data
+  # In this subsection we declare the physical data for the specific configuration
+  set background = isothermal # Type of background state ('isothermal' or 'constant N')
+  set u_bar      = 0.0        # Background horizontal velocity (0 for an atmosphere at rest)
+  set p_bar      = 100000.0   # Background pressure (z = 0)
+  set T_bar      = 300.0      # Background temperature (constant)
+end
