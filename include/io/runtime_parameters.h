@@ -359,8 +359,8 @@ namespace RunTimeParameters {
         prm.declare_entry("mass_solver_" + variable,
                           "direct",
                           Patterns::Selection("direct|defect correction|CG"),
-                          "The solver for the system with the mass matrix of the " + variable + " "
-                          "(update outside the implicit pressure system): 'direct' (cellwise inverse), "
+                          "The solver for the systems with the mass matrix of the " + variable + " "
+                          "(update and, for velocity and energy, implicit pressure system): 'direct' (cellwise inverse), "
                           "'defect correction' (cellwise inverse + one step x <- x + M^{-1}(b - M x)) or 'CG'.");
       }
       prm.declare_entry("atol_mass",
@@ -555,15 +555,19 @@ namespace RunTimeParameters {
       max_iterations = prm.get_integer("max_iterations");
       atol_iterative = prm.get_double("atol_iterative");
       rtol_iterative = prm.get_double("rtol_iterative");
+
       mass_solver_density  = prm.get("mass_solver_density");
       mass_solver_velocity = prm.get("mass_solver_velocity");
       mass_solver_energy   = prm.get("mass_solver_energy");
       atol_mass            = prm.get_double("atol_mass");
       rtol_mass            = prm.get_double("rtol_mass");
-      mass_preconditioner  = prm.get("mass_preconditioner");
+
+      mass_preconditioner = prm.get("mass_preconditioner");
+
       mass_quadrature_density  = prm.get("mass_quadrature_density");
       mass_quadrature_velocity = prm.get("mass_quadrature_velocity");
       mass_quadrature_energy   = prm.get("mass_quadrature_energy");
+
       mass_quadrature_preconditioner = prm.get("mass_quadrature_preconditioner");
     }
     prm.leave_subsection();
