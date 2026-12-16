@@ -121,7 +121,8 @@ protected:
   Number   atol_iterative; /*!< Auxiliary variable for the absolute tolerance of linear solvers */
   Number   rtol_iterative; /*!< Auxiliary variable for the relative tolerance of linear solvers */
 
-  // Auxiliary variables for the systems with the mass matrices (updates of density, velocity and internal energy)
+  // Auxiliary variables for the systems with the mass matrices (updates of density, velocity and internal energy,
+  // and, for velocity and internal energy, implicit pressure system)
   const std::array<std::string, 3> mass_solver;    /*!< Solvers for the mass matrices of density, velocity and
                                                         internal energy ('direct', 'defect correction' or 'CG') */
   Number                           atol_mass;      /*!< Absolute tolerance for the mass matrices (CG) */
@@ -130,8 +131,10 @@ protected:
   const std::array<std::string, 3> mass_quadrature; /*!< Quadratures for the mass matrices ('inverse' or 'exact') */
   const std::string                mass_quadrature_preconditioner; /*!< Quadrature for the Jacobi preconditioner
                                                                         ('same', 'inverse' or 'exact') */
-  std::array<unsigned long, 3>     tot_mass_iters; /*!< Total number of CG iterations for each mass matrix */
-  std::array<unsigned long, 3>     n_mass_solves;  /*!< Total number of CG solves for each mass matrix */
+  std::array<unsigned long, 4>     tot_mass_iters; /*!< Total number of CG iterations for each mass matrix
+                                                        (index 3: velocity in the implicit pressure system) */
+  std::array<unsigned long, 4>     n_mass_solves;  /*!< Total number of CG solves for each mass matrix
+                                                        (index 3: velocity in the implicit pressure system) */
 
   // Domain discretization
   parallel::distributed::Triangulation<dim> triangulation; /*!< The variable which stores the mesh */
@@ -351,7 +354,8 @@ private:
   // Auxiliary routines to numerically solve the problem
   void update_density(); // Function to update the density
 
-  void solve_mass(Vec& x, const Vec& b); // Solve M x = b for the mass matrix of the current stage
+  void solve_mass(Vec& x, const Vec& b, const bool pressure_system = false); // Solve M x = b for the mass matrix
+                                                                             // of the current stage
 
   void pressure_fixed_point(); // Function to compute the pressure in the fixed point loop
 
@@ -491,6 +495,13 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
                 (std::find(mass_solver.begin(), mass_solver.end(), "CG") != mass_solver.end() &&
                  mass_preconditioner == "Jacobi"),
                 ExcMessage("The quadrature for the preconditioner can be chosen only with 'CG' and mass_preconditioner = 'Jacobi'"));
+
+    // The systems with the mass matrix of the velocity in the implicit pressure system (Schur complement)
+    // are solved as in the update of the velocity, so that the pressure system is consistent with it
+    // (the mass matrix of the internal energy in the pressure system uses the quadrature 'mass_quadrature_energy')
+    if(mass_solver[1] != "direct") {
+      euler_matrix.set_solver_mass_velocity([this](Vec& x, const Vec& b) { solve_mass(x, b, true); });
+    }
 
     // Check time step coherence
     if(data.CFL.empty()) {
@@ -923,9 +934,11 @@ void EulerSolver<dim>::initialize() {
 //   as preconditioner.
 // In 'defect correction' and 'CG', the mass matrix is computed with the quadrature of the cellwise inverse
 // ('inverse') or with the one of the cell terms ('exact'), see 'mass_quadrature_*' in the parameter file.
+// The same solver is employed for the mass matrix of the velocity in the implicit pressure system
+// ('pressure_system' = true, only to count separately the CG iterations).
 //
 template<unsigned dim>
-void EulerSolver<dim>::solve_mass(Vec& x, const Vec& b) {
+void EulerSolver<dim>::solve_mass(Vec& x, const Vec& b, const bool pressure_system) {
   // Index of the mass matrix of the current stage (0: density, 1: velocity, 2: internal energy)
   const unsigned stage = euler_matrix.get_Euler_stage();
   const unsigned m     = (stage == EquationData::RHO_INDEX_SYSTEM) ? 0 :
@@ -971,8 +984,9 @@ void EulerSolver<dim>::solve_mass(Vec& x, const Vec& b) {
   else {
     cg.solve(mass, x, b, PreconditionIdentity());
   }
-  tot_mass_iters[m] += solver_control.last_step();
-  n_mass_solves[m]++;
+  const unsigned counter = pressure_system ? 3 : m;
+  tot_mass_iters[counter] += solver_control.last_step();
+  n_mass_solves[counter]++;
 }
 
 // @sect{<code>EulerSolver::update_density</code>}
@@ -1028,9 +1042,9 @@ void EulerSolver<dim>::precompute_rhs_pressure() {
 
   euler_matrix.vmult_rhs_momentum(rhs_momentum, vectors_rhs_momentum_equation);
 
-  // 'Solve' to compute first contribution to rhs. For the R2 formulation of the rotation term,
-  // the Coriolis force at the current stage is included through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}
-  euler_matrix.vmult(rhs_u_precomputed, rhs_momentum);
+  // 'Solve' to compute first contribution to rhs (same solver of the update of the velocity). For the R2 formulation
+  // of the rotation term, the Coriolis force at the current stage is included through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}
+  solve_mass(rhs_u_precomputed, rhs_momentum, true);
   if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R2) {
     const Vec rhs_u_precomputed_no_rotation(rhs_u_precomputed);
     euler_matrix.vmult_inverse_rotation(rhs_u_precomputed, rhs_u_precomputed_no_rotation);
@@ -1813,6 +1827,10 @@ void EulerSolver<dim>::run(const bool verbose,
       pcout << "Average CG iterations for the mass matrix of the " << mass_names[m] << ": "
             << static_cast<double>(tot_mass_iters[m])/std::max(n_mass_solves[m], 1ul) << std::endl;
     }
+  }
+  if(mass_solver[1] == "CG") {
+    pcout << "Average CG iterations for the mass matrix of the velocity in the pressure system: "
+          << static_cast<double>(tot_mass_iters[3])/std::max(n_mass_solves[3], 1ul) << std::endl;
   }
   if(n_files_.empty() && dt_save_.empty()) {
     if(n % output_interval != 0) {

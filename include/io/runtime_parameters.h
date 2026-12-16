@@ -366,8 +366,8 @@ namespace RunTimeParameters {
         prm.declare_entry("mass_solver_" + variable,
                           "direct",
                           Patterns::Selection("direct|defect correction|CG"),
-                          "The solver for the system with the mass matrix of the " + variable + " "
-                          "(update outside the implicit pressure system): 'direct' (cellwise inverse), "
+                          "The solver for the systems with the mass matrix of the " + variable + " "
+                          "(update and, for velocity and energy, implicit pressure system): 'direct' (cellwise inverse), "
                           "'defect correction' (cellwise inverse + one step x <- x + M^{-1}(b - M x)) or 'CG'.");
       }
       prm.declare_entry("atol_mass",

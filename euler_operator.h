@@ -23,6 +23,8 @@
 
 #include <deal.II/meshworker/mesh_loop.h>
 
+#include <functional>
+
 // Include headers related to the problem of interest
 #include "include/io/runtime_parameters.h"
 #include "include/equation_data.h"
@@ -147,6 +149,14 @@ namespace Atmospheric_Flow {
      */
     void set_background_velocity(const Vec& src);
 
+    /**
+     * Setter of the solver for the systems with the mass matrix of the velocity in the implicit pressure system
+     * (Schur complement), so that the pressure system is consistent with the update of the velocity.
+     * If not set, the cellwise inverse is employed
+     * @param solver function computing dst = M^{-1} src for the mass matrix of the velocity
+     */
+    void set_solver_mass_velocity(const std::function<void(Vec&, const Vec&)>& solver);
+
     // Auxiliary routines to compute the rhs
     /**
      * Auxiliary function to assemble the rhs of the continuity equation
@@ -203,7 +213,7 @@ namespace Atmospheric_Flow {
     void vmult_inverse_rotation(Vec& dst, const Vec& src) const;
 
     /**
-     * Action of the mass matrix whose inverse is applied by 'vmult' outside the implicit pressure system
+     * Action of the mass matrix whose inverse is applied by 'vmult'
      * (density, velocity weighted by 'rho_for_fixed', internal energy with 1/(gamma - 1)),
      * computed with the same quadrature of the cellwise inverse (fe_degree + 1 points) or, if required separately
      * for each mass matrix, with the quadrature of the cell terms (n_q_points_1d points), which is exact also
@@ -273,6 +283,9 @@ namespace Atmospheric_Flow {
         pres_fixed; // Auxiliary vectors for fixed point loop
 
     Vec u_bar; /*!< Background velocity (only meaningful in presence of rotation) */
+
+    std::function<void(Vec&, const Vec&)> solver_mass_velocity; /*!< Solver for the mass matrix of the velocity
+                                                                     in the Schur complement (cellwise inverse if empty) */
 
     // Auxiliary function for the numerical flux
     NumericalFlux::RusanovFluxEuler<EquationData::n_comp_u, VectorizedArray<Number>> num_flux;
@@ -916,6 +929,20 @@ namespace Atmospheric_Flow {
   set_background_velocity(const Vec& src) {
     u_bar = src;
     u_bar.update_ghost_values();
+  }
+
+  // Setter of the solver for the mass matrix of the velocity in the Schur complement
+  //
+  template<unsigned dim,
+           unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
+           unsigned n_q_points_1d, unsigned n_q_points_1d_boundary,
+           typename Vec>
+  void EULEROperator<dim,
+                     fe_degree_u, fe_degree_rho, fe_degree_p,
+                     n_q_points_1d, n_q_points_1d_boundary,
+                     Vec>::
+  set_solver_mass_velocity(const std::function<void(Vec&, const Vec&)>& solver) {
+    solver_mass_velocity = solver;
   }
 
 
@@ -2607,8 +2634,16 @@ namespace Atmospheric_Flow {
     }
     else if(Euler_stage == EquationData::P_INDEX_SYSTEM) {
       if(IMEX_stage <= n_stages) {
-        this->data->cell_loop(&EULEROperator::assemble_cell_term_internal_energy,
-                              this, dst, src, false);
+        // Mass matrix of the internal energy, with the same quadrature of the update of the energy
+        // (see 'vmult_mass') if the exact quadrature is required
+        if(exact_mass_p) {
+          this->data->cell_loop(&EULEROperator::assemble_mass_matrix,
+                                this, dst, src, false);
+        }
+        else {
+          this->data->cell_loop(&EULEROperator::assemble_cell_term_internal_energy,
+                                this, dst, src, false);
+        }
 
         // Implementation of the Schur complement operations
         Vec tmp_1;
@@ -2621,7 +2656,12 @@ namespace Atmospheric_Flow {
         Vec tmp_2;
         this->data->initialize_dof_vector(tmp_2, EquationData::U_INDEX_DOF);
         tmp_matrix->initialize(tmp_matrix->get_matrix_free(), index_dof_handler_reinit, index_dof_handler_reinit);
-        this->vmult(tmp_2, tmp_1);
+        if(solver_mass_velocity) {
+          solver_mass_velocity(tmp_2, tmp_1); // Same solver of the update of the velocity
+        }
+        else {
+          this->vmult(tmp_2, tmp_1);
+        }
 
         // For the R2 formulation of the rotation term, the Coriolis force at the current stage
         // is included through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}
