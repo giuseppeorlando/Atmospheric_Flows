@@ -172,7 +172,7 @@ namespace RunTimeParameters {
     {
       prm.declare_entry("test_case",
                         "3D mountain",
-                        Patterns::Selection("3D mountain|inertia-gravity waves|steady atmosphere"),
+                        Patterns::Selection("3D mountain|2D mountain|inertia-gravity waves|steady atmosphere|cold bubble"),
                         "Name of the configuration of interest.");
       prm.declare_entry("test_case_parameters",
                         "ic_3D_nonhydrostatic.prm",
