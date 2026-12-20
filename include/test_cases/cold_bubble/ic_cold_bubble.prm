@@ -1,0 +1,14 @@
+subsection Physical data
+  # In this subsection we declare the physical data for the specific configuration
+  # (cold bubble in a neutral atmosphere)
+  set dT    = -15.0  # Amplitude of the perturbation of the potential temperature
+  set xc    = 500.0  # x-center of the bubble
+  set zc    = 1250.0 # z-center of the bubble
+  set rb    = 50.0   # Radius of the region with constant perturbation
+  set sigma = 100.0  # Decay length of the perturbation outside rb
+
+  set N     = 0.0      # Buoyancy frequency (0 for a neutral atmosphere)
+  set u_bar = 0.0      # Background horizontal velocity
+  set p_bar = 100000.0 # Background pressure (z = 0)
+  set T_bar = 303.0    # Background potential temperature (z = 0)
+end
