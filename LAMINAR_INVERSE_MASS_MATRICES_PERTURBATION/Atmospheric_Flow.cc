@@ -440,15 +440,18 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
       dt_tau_vel_left.emplace(tc->mountain_data->x_start_left, data.x_min, tc->mountain_data->lambda_x_left, data.L_ref);
       dt_tau_vel_aux_left.emplace(tc->mountain_data->x_start_left, data.x_min, tc->mountain_data->lambda_x_left, data.L_ref);
 
-      dt_tau_right_y.emplace(tc->mountain_data->y_start_right, data.y_max, tc->mountain_data->lambda_y_right, data.L_ref);
-      dt_tau_aux_right_y.emplace(tc->mountain_data->y_start_right, data.y_max, tc->mountain_data->lambda_y_right, data.L_ref);
-      dt_tau_vel_right_y.emplace(tc->mountain_data->y_start_right, data.y_max, tc->mountain_data->lambda_y_right, data.L_ref);
-      dt_tau_vel_aux_right_y.emplace(tc->mountain_data->y_start_right, data.y_max, tc->mountain_data->lambda_y_right, data.L_ref);
+      // Damping layers along y (only in three dimensions, in two dimensions p[1] is the vertical coordinate)
+      if constexpr(dim == 3) {
+        dt_tau_right_y.emplace(tc->mountain_data->y_start_right, data.y_max, tc->mountain_data->lambda_y_right, data.L_ref);
+        dt_tau_aux_right_y.emplace(tc->mountain_data->y_start_right, data.y_max, tc->mountain_data->lambda_y_right, data.L_ref);
+        dt_tau_vel_right_y.emplace(tc->mountain_data->y_start_right, data.y_max, tc->mountain_data->lambda_y_right, data.L_ref);
+        dt_tau_vel_aux_right_y.emplace(tc->mountain_data->y_start_right, data.y_max, tc->mountain_data->lambda_y_right, data.L_ref);
 
-      dt_tau_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
-      dt_tau_aux_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
-      dt_tau_vel_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
-      dt_tau_vel_aux_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
+        dt_tau_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
+        dt_tau_aux_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
+        dt_tau_vel_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
+        dt_tau_vel_aux_left_y.emplace(tc->mountain_data->y_start_left, data.y_min, tc->mountain_data->lambda_y_left, data.L_ref);
+      }
     }
 
     // Check time step coherence
@@ -741,43 +744,46 @@ void EulerSolver<dim>::setup_dofs() {
     VectorTools::interpolate(mapping, dof_handler_pressure, *dt_tau_aux_left, *dt_tau_pres_aux_left);
     VectorTools::interpolate(mapping, dof_handler_density, *dt_tau_aux_left, *dt_tau_rho_aux_left);
 
-    dt_tau_u_right_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_u_right_y, EquationData::U_INDEX_DOF);
-    dt_tau_pres_right_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_pres_right_y, EquationData::P_INDEX_DOF);
-    dt_tau_rho_right_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_rho_right_y, EquationData::RHO_INDEX_DOF);
-    dt_tau_u_aux_right_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_u_aux_right_y, EquationData::U_INDEX_DOF);
-    dt_tau_pres_aux_right_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_pres_aux_right_y, EquationData::P_INDEX_DOF);
-    dt_tau_rho_aux_right_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_rho_aux_right_y, EquationData::RHO_INDEX_DOF);
-    VectorTools::interpolate(dof_handler_velocity, *dt_tau_vel_right_y, *dt_tau_u_right_y);
-    VectorTools::interpolate(dof_handler_pressure, *dt_tau_right_y, *dt_tau_pres_right_y);
-    VectorTools::interpolate(dof_handler_density, *dt_tau_right_y, *dt_tau_rho_right_y);
-    VectorTools::interpolate(dof_handler_velocity, *dt_tau_vel_aux_right_y, *dt_tau_u_aux_right_y);
-    VectorTools::interpolate(dof_handler_pressure, *dt_tau_aux_right_y, *dt_tau_pres_aux_right_y);
-    VectorTools::interpolate(dof_handler_density, *dt_tau_aux_right_y, *dt_tau_rho_aux_right_y);
+    // Damping layers along y (only in three dimensions, in two dimensions p[1] is the vertical coordinate)
+    if constexpr(dim == 3) {
+      dt_tau_u_right_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_u_right_y, EquationData::U_INDEX_DOF);
+      dt_tau_pres_right_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_pres_right_y, EquationData::P_INDEX_DOF);
+      dt_tau_rho_right_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_rho_right_y, EquationData::RHO_INDEX_DOF);
+      dt_tau_u_aux_right_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_u_aux_right_y, EquationData::U_INDEX_DOF);
+      dt_tau_pres_aux_right_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_pres_aux_right_y, EquationData::P_INDEX_DOF);
+      dt_tau_rho_aux_right_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_rho_aux_right_y, EquationData::RHO_INDEX_DOF);
+      VectorTools::interpolate(dof_handler_velocity, *dt_tau_vel_right_y, *dt_tau_u_right_y);
+      VectorTools::interpolate(dof_handler_pressure, *dt_tau_right_y, *dt_tau_pres_right_y);
+      VectorTools::interpolate(dof_handler_density, *dt_tau_right_y, *dt_tau_rho_right_y);
+      VectorTools::interpolate(dof_handler_velocity, *dt_tau_vel_aux_right_y, *dt_tau_u_aux_right_y);
+      VectorTools::interpolate(dof_handler_pressure, *dt_tau_aux_right_y, *dt_tau_pres_aux_right_y);
+      VectorTools::interpolate(dof_handler_density, *dt_tau_aux_right_y, *dt_tau_rho_aux_right_y);
 
-    dt_tau_u_left_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_u_left_y, EquationData::U_INDEX_DOF);
-    dt_tau_pres_left_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_pres_left_y, EquationData::P_INDEX_DOF);
-    dt_tau_rho_left_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_rho_left_y, EquationData::RHO_INDEX_DOF);
-    dt_tau_u_aux_left_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_u_aux_left_y, EquationData::U_INDEX_DOF);
-    dt_tau_pres_aux_left_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_pres_aux_left_y, EquationData::P_INDEX_DOF);
-    dt_tau_rho_aux_left_y.emplace();
-    matrix_free_storage->initialize_dof_vector(*dt_tau_rho_aux_left_y, EquationData::RHO_INDEX_DOF);
-    VectorTools::interpolate(dof_handler_velocity, *dt_tau_vel_left_y, *dt_tau_u_left_y);
-    VectorTools::interpolate(dof_handler_pressure, *dt_tau_left_y, *dt_tau_pres_left_y);
-    VectorTools::interpolate(dof_handler_density, *dt_tau_left_y, *dt_tau_rho_left_y);
-    VectorTools::interpolate(dof_handler_velocity, *dt_tau_vel_aux_left_y, *dt_tau_u_aux_left_y);
-    VectorTools::interpolate(dof_handler_pressure, *dt_tau_aux_left_y, *dt_tau_pres_aux_left_y);
-    VectorTools::interpolate(dof_handler_density, *dt_tau_aux_left_y, *dt_tau_rho_aux_left_y);
+      dt_tau_u_left_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_u_left_y, EquationData::U_INDEX_DOF);
+      dt_tau_pres_left_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_pres_left_y, EquationData::P_INDEX_DOF);
+      dt_tau_rho_left_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_rho_left_y, EquationData::RHO_INDEX_DOF);
+      dt_tau_u_aux_left_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_u_aux_left_y, EquationData::U_INDEX_DOF);
+      dt_tau_pres_aux_left_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_pres_aux_left_y, EquationData::P_INDEX_DOF);
+      dt_tau_rho_aux_left_y.emplace();
+      matrix_free_storage->initialize_dof_vector(*dt_tau_rho_aux_left_y, EquationData::RHO_INDEX_DOF);
+      VectorTools::interpolate(dof_handler_velocity, *dt_tau_vel_left_y, *dt_tau_u_left_y);
+      VectorTools::interpolate(dof_handler_pressure, *dt_tau_left_y, *dt_tau_pres_left_y);
+      VectorTools::interpolate(dof_handler_density, *dt_tau_left_y, *dt_tau_rho_left_y);
+      VectorTools::interpolate(dof_handler_velocity, *dt_tau_vel_aux_left_y, *dt_tau_u_aux_left_y);
+      VectorTools::interpolate(dof_handler_pressure, *dt_tau_aux_left_y, *dt_tau_pres_aux_left_y);
+      VectorTools::interpolate(dof_handler_density, *dt_tau_aux_left_y, *dt_tau_rho_aux_left_y);
+    }
   }
 
   // Initialize background fields
@@ -805,13 +811,16 @@ void EulerSolver<dim>::setup_dofs() {
     dt_tau_pres_left->scale(pres_bar);
     dt_tau_rho_left->scale(rho_bar);
 
-    dt_tau_u_right_y->scale(u_bar);
-    dt_tau_pres_right_y->scale(pres_bar);
-    dt_tau_rho_right_y->scale(rho_bar);
+    // Damping layers along y (only in three dimensions)
+    if constexpr(dim == 3) {
+      dt_tau_u_right_y->scale(u_bar);
+      dt_tau_pres_right_y->scale(pres_bar);
+      dt_tau_rho_right_y->scale(rho_bar);
 
-    dt_tau_u_left_y->scale(u_bar);
-    dt_tau_pres_left_y->scale(pres_bar);
-    dt_tau_rho_left_y->scale(rho_bar);
+      dt_tau_u_left_y->scale(u_bar);
+      dt_tau_pres_left_y->scale(pres_bar);
+      dt_tau_rho_left_y->scale(rho_bar);
+    }
   }
 
   // Initialize the auxiliary variable to check the error and stop the fixed point loop
@@ -1557,21 +1566,24 @@ void EulerSolver<dim>::run(const bool verbose,
       pres_old.add(static_cast<Number>(1.0), *dt_tau_pres_left);
       pres_old.scale(*dt_tau_pres_aux_left);
 
-      // Apply the damping layer for the right y lateral part
-      rho_s.front().add(static_cast<Number>(1.0), *dt_tau_rho_right_y);
-      rho_s.front().scale(*dt_tau_rho_aux_right_y);
-      u_old.add(static_cast<Number>(1.0), *dt_tau_u_right_y);
-      u_old.scale(*dt_tau_u_aux_right_y);
-      pres_old.add(static_cast<Number>(1.0), *dt_tau_pres_right_y);
-      pres_old.scale(*dt_tau_pres_aux_right_y);
+      // Apply the damping layers along y (only in three dimensions)
+      if constexpr(dim == 3) {
+        // Apply the damping layer for the right y lateral part
+        rho_s.front().add(static_cast<Number>(1.0), *dt_tau_rho_right_y);
+        rho_s.front().scale(*dt_tau_rho_aux_right_y);
+        u_old.add(static_cast<Number>(1.0), *dt_tau_u_right_y);
+        u_old.scale(*dt_tau_u_aux_right_y);
+        pres_old.add(static_cast<Number>(1.0), *dt_tau_pres_right_y);
+        pres_old.scale(*dt_tau_pres_aux_right_y);
 
-      // Apply the damping layer for the left y lateral part
-      rho_s.front().add(static_cast<Number>(1.0), *dt_tau_rho_left_y);
-      rho_s.front().scale(*dt_tau_rho_aux_left_y);
-      u_old.add(static_cast<Number>(1.0), *dt_tau_u_left_y);
-      u_old.scale(*dt_tau_u_aux_left_y);
-      pres_old.add(static_cast<Number>(1.0), *dt_tau_pres_left_y);
-      pres_old.scale(*dt_tau_pres_aux_left_y);
+        // Apply the damping layer for the left y lateral part
+        rho_s.front().add(static_cast<Number>(1.0), *dt_tau_rho_left_y);
+        rho_s.front().scale(*dt_tau_rho_aux_left_y);
+        u_old.add(static_cast<Number>(1.0), *dt_tau_u_left_y);
+        u_old.scale(*dt_tau_u_aux_left_y);
+        pres_old.add(static_cast<Number>(1.0), *dt_tau_pres_left_y);
+        pres_old.scale(*dt_tau_pres_aux_left_y);
+      }
     }
 
     // Update density, velocity, and pressure perturbations for the next step

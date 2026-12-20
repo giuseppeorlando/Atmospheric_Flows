@@ -20,6 +20,7 @@
 #include "mountain/Rayleigh_damping.h"
 #include "IGW/ic_IGW.h"
 #include "steady/ic_steady_atmosphere.h"
+#include "cold_bubble/ic_cold_bubble.h"
 
 #include <filesystem>
 namespace fs = std::filesystem;
@@ -35,7 +36,7 @@ std::unique_ptr<TestCaseBase<dim, T>>
 make_test_case(const std::string& tc_name,
                const std::string& tc_param_file,
                Args &&...args) {
-  if(tc_name == "3D mountain") {
+  if(tc_name == "3D mountain" || tc_name == "2D mountain") {
     return std::make_unique<Mountain3DTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
   }
   else if(tc_name == "inertia-gravity waves") {
@@ -43,6 +44,9 @@ make_test_case(const std::string& tc_name,
   }
   else if(tc_name == "steady atmosphere") {
     return std::make_unique<SteadyAtmosphereTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
+  }
+  else if(tc_name == "cold bubble") {
+    return std::make_unique<ColdBubbleTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
   }
 
   AssertThrow(false,
@@ -56,7 +60,7 @@ make_test_case(const std::string& tc_name,
  * without changing the solver-side interface.
  */
 void print_help_test_case(const std::string& tc_name) {
-  if(tc_name == "3D mountain") {
+  if(tc_name == "3D mountain" || tc_name == "2D mountain") {
     return print_help_tc<RunTimeParameters::MountainParameters>();
   }
   else if(tc_name == "inertia-gravity waves") {
@@ -64,6 +68,9 @@ void print_help_test_case(const std::string& tc_name) {
   }
   else if(tc_name == "steady atmosphere") {
     return print_help_tc<RunTimeParameters::SteadyParameters>();
+  }
+  else if(tc_name == "cold bubble") {
+    return print_help_tc<RunTimeParameters::ColdBubbleParameters>();
   }
 
   AssertThrow(false,
