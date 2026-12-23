@@ -31,10 +31,13 @@
 namespace GalChenMapping {
   using namespace dealii;
 
-  static const unsigned degree_mapping          = 2; /*!< Mapping degree */
-  static const unsigned extra_quadrature_degree = (degree_mapping == 1) ?
-                                                  0 : my_ceil(0.5*(degree_mapping - 2)); /*!< Extra accuracy
-                                                                                              for quadratures */
+  static const unsigned degree_mapping = 2; /*!< Mapping degree */
+  template<unsigned dim>
+  constexpr unsigned extra_quadrature_degree = my_ceil(0.5*(EquationData::degree_rho + 3*EquationData::degree_u +
+                                                            EquationData::degree_p + degree_mapping +
+                                                            ((dim == 3) ? 1 : 0))) -
+                                               EquationData::quadrature_degree; /*!< Extra accuracy for quadratures
+                                                                                     (exact on the first layer) */
 
   /**
    * Now we can focus on mappings from reference element to the physical one
