@@ -56,7 +56,8 @@ namespace EquationData {
   static const unsigned degree_rho = 4;
   static const unsigned degree_u   = 4;
 
-  static const unsigned quadrature_degree = 2*degree_u + 1; /*!< Accuracy for quadrature formula */
+  static const unsigned quadrature_degree = my_ceil(0.5*(degree_rho + 3*degree_u + degree_p + 1)); /*!< Accuracy for quadrature formula
+                                                                                                       (exact on affine elements) */
 
   // Physical parameters
   static const double Cp_Cv = 1.4;   /*!< Specific heats ratio */

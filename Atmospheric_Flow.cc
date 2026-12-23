@@ -326,8 +326,8 @@ private:
                                    EquationData::degree_u,
                                    EquationData::degree_rho,
                                    EquationData::degree_p,
-                                   EquationData::quadrature_degree,
-                                   EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree,
+                                   EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree<dim>,
+                                   EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree<dim>,
                                    Vec>;
   MatrixType euler_matrix;
 
@@ -708,8 +708,8 @@ void EulerSolver<dim>::setup_dofs() {
   constraints[EquationData::RHO_INDEX_DOF] = &constraints_density;
 
   // Set the quadrature formula to compute the integrals for assembling bilinear and linear forms
-  quadratures.push_back(QGauss<1>(EquationData::quadrature_degree));
-  quadratures.push_back(QGauss<1>(EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree));
+  quadratures.push_back(QGauss<1>(EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree<dim>));
+  quadratures.push_back(QGauss<1>(EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree<dim>));
   quadratures.push_back(QGauss<1>(EquationData::degree_u + 1));
   quadratures.push_back(QGauss<1>(EquationData::degree_rho + 1));
   quadratures.push_back(QGauss<1>(EquationData::degree_p + 1));
@@ -1516,7 +1516,7 @@ EulerSolver<dim>::compute_max_C_per_direction() const {
 //
 template<unsigned dim>
 void EulerSolver<dim>::analyze_integral_quantities(const Number time, const Number max_velocity) {
-  const QGauss<dim> quadrature_integrals(EquationData::quadrature_degree);
+  const QGauss<dim> quadrature_integrals(EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree<dim>);
   const unsigned n_q_points = quadrature_integrals.size();
   FEValues<dim> fe_values(mapping, fe_pressure, quadrature_integrals,
                           update_values | update_quadrature_points | update_JxW_values);

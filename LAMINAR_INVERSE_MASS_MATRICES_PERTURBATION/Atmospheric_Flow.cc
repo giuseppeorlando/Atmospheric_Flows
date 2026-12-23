@@ -302,8 +302,8 @@ private:
                                    EquationData::degree_u,
                                    EquationData::degree_rho,
                                    EquationData::degree_p,
-                                   EquationData::quadrature_degree,
-                                   EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree,
+                                   EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree<dim>,
+                                   EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree<dim>,
                                    Vec>;
   MatrixType euler_matrix;
 
@@ -637,8 +637,8 @@ void EulerSolver<dim>::setup_dofs() {
   constraints[EquationData::RHO_INDEX_DOF] = &constraints_density;
 
   // Set the quadrature formula to compute the integrals for assembling bilinear and linear forms
-  quadratures.push_back(QGauss<1>(EquationData::quadrature_degree));
-  quadratures.push_back(QGauss<1>(EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree));
+  quadratures.push_back(QGauss<1>(EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree<dim>));
+  quadratures.push_back(QGauss<1>(EquationData::quadrature_degree + GalChenMapping::extra_quadrature_degree<dim>));
   quadratures.push_back(QGauss<1>(EquationData::degree_u + 1));
   quadratures.push_back(QGauss<1>(EquationData::degree_rho + 1));
   quadratures.push_back(QGauss<1>(EquationData::degree_p + 1));
