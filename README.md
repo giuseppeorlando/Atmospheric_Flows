@@ -226,10 +226,11 @@ The turbulent solver is developed further in the branch `feature/turbulence`.
 
 - `master`: this version (release `v1.0.0`).
 - `development`: current development version (the branch `Mesoscale` is kept aligned with it).
-- `feature/conservation`: analysis of the integral quantities (mass, total energy, entropy) and solvers for
-  the mass matrices.
-- `feature/turbulence`: solver including turbulent vertical diffusion.
-- `archive/Parallel_Scaling_EUROHPC_2025`: archived branch of the parallel scaling tests (EuroHPC, 2025).
+- `feature/conservation`: `development` plus the analysis of the integral quantities (mass, total energy,
+  entropy) and the solvers for the mass matrices.
+- `feature/turbulence`: `development` plus the solver including turbulent vertical diffusion.
+
+Archived versions are kept as tags: `archive/Parallel_Scaling_EUROHPC_2025` (parallel scaling tests, EuroHPC, 2025).
 
 ---
 
