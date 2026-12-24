@@ -258,6 +258,18 @@ The solver including turbulent vertical diffusion (with its alternative implemen
 
 ---
 
+## Branches
+
+- `master`: release `v1.0.0`.
+- `development`: current development version (the branch `Mesoscale` is kept aligned with it).
+- `feature/conservation`: `development` plus the analysis of the integral quantities (mass, total energy,
+  entropy) and the solvers for the mass matrices.
+- `feature/turbulence`: `development` plus the solver including turbulent vertical diffusion.
+
+Archived versions are kept as tags: `archive/Parallel_Scaling_EUROHPC_2025` (parallel scaling tests, EuroHPC, 2025).
+
+---
+
 ## License
 
 This code is distributed under the GNU Lesser General Public License v2.1
