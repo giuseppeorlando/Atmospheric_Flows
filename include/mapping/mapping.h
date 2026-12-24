@@ -32,6 +32,7 @@ namespace GalChenMapping {
   using namespace dealii;
 
   static const unsigned degree_mapping = 2; /*!< Mapping degree */
+
   template<unsigned dim>
   constexpr unsigned extra_quadrature_degree = my_ceil(0.5*(EquationData::degree_rho + 3*EquationData::degree_u +
                                                             EquationData::degree_p + degree_mapping +
