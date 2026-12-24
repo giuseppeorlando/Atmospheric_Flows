@@ -127,6 +127,11 @@ mpirun -np 20 ./Atmospheric_Flow -p include/test_cases/mountain/parameter-file_3
 All these examples are dimensional simulations, for which the tolerance of the linear solvers is absolute
 (see [Global parameters](#global-parameters)).
 
+The file `parameter-file.prm` in the root of the repository, read when no input file is specified, is instead a
+non-dimensional version of the 3D non-hydrostatic mountain (`L_ref` = 1 km, `u_ref` = 10 m/s), without rotation, with
+a final time of one hour (`final_time = 36`) and a time step of 4 s (`dt = 0.04`). The tolerances of the fixed point
+and of the linear solvers are therefore relative.
+
 ---
 
 ## Rotation
