@@ -1,0 +1,80 @@
+# Two-dimensional mountain test case (vertical slice in the x-z plane),
+# linear hydrostatic regime. The simulation is non-dimensional
+# (L_ref = 1 km, u_ref = 20 m/s, p_ref = 1e5 Pa, rho_ref = p_ref/(R*250 K)),
+# so that dt = 0.05 corresponds to 2.5 s and final_time = 1080 to 15 h.
+
+subsection Test case
+  # In this subsection we specify the test case
+  set test_case = 2D mountain
+  set test_case_parameters = include/test_cases/mountain/ic_2D_hydrostatic.prm
+end
+
+subsection Physical data
+  # In this subsection we declare the physical data
+  set initial_time = 0.0
+  set final_time   = 1080.0
+
+  set x_min = 0.0
+  set z_min = 0.0
+  set x_max = 240000.0
+  set z_max = 30000.0
+
+  set Mach   = 0.07466533929
+  set Froude = 0.20192751093
+
+  set Rossby = 1e4
+  set rotation_formulation = none # none, R1 or R2
+
+  set L_ref   = 1000.0            # Reference length to build non-dimensional domain
+  set u_ref   = 20.0              # Reference velocity for non-dimensional variables
+  set p_ref   = 100000.0          # Reference pressure for non-dimensional variables
+  set rho_ref = 1.393728222996516 # Reference density for non-dimensional variables
+end
+
+subsection Numerical data
+  # In this subsection we declare some numerical data
+  # (time step and fixed point iteration tolerance)
+  set dt = 0.05
+
+  # Fixed point tolerances
+  set atol_fixed_point = 0.0
+  set rtol_fixed_point = 1e-10
+end
+
+subsection Mesh parameters
+  # In this subsection we declare the data that is relevant to the domain discretization
+  set n_elements_x = 25 # number of (initial) elements along x direction
+  set n_elements_z = 15 # number of (initial) elements along z direction
+  set n_of_refines = 2  # number of global refines of the initial triangulation
+end
+
+subsection Data linear solvers
+  # In this section we declare the parameters that are going to control the solution process.
+  set max_iterations = 30000 # maximum number of iterations
+  # The stopping criterion is atol_iterative + rtol_iterative*||rhs||.
+  # For this non-dimensional simulation, a relative tolerance is employed
+  set atol_iterative = 0.0   # absolute tolerance linear solvers
+  set rtol_iterative = 1e-12 # relative tolerance linear solvers
+end
+
+subsection Restart data
+  #Set whether we are in presence of a restart or not
+  set restart = false
+
+  #Set if you want to save files for possible restart
+  set save_for_restart = false
+
+  #Set if you want to use the saved data for initial conditions
+  set as_initial_conditions = true
+end
+
+subsection Output data
+  # The directory where results are saved
+  set saving directory = 2D_LINEAR_HYDROSTATIC
+
+  # The output frequency
+  set output_interval = 3600
+
+  # Finally we set the verbosity level
+  set verbose = true
+end
