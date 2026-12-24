@@ -104,8 +104,6 @@ namespace RunTimeParameters {
     double atol_fixed_point; /*!< Absolute tolerance for the fixed point loop */
     double rtol_fixed_point; /*!< Relative tolerance for the fixed point loop */
 
-    double l_mixing; /*!< Mixing length (in the case of turbulent simulations) */
-
     /*--- Mesh parameters ---*/
     unsigned n_elements_x;     /*!< Number of (initial) elements along x direction */
     unsigned n_elements_y;     /*!< Number of (initial) elements along y direction */
@@ -299,11 +297,6 @@ namespace RunTimeParameters {
                         "1e-10",
                         Patterns::Double(0.0),
                         "The relative tolerance for the fixed point loop.");
-
-      prm.declare_entry("l_mixing",
-                        "1.0",
-                        Patterns::Double(0.0),
-                        "Mixing length in the case of turbulent simulations.");
     }
     prm.leave_subsection();
 
@@ -537,8 +530,6 @@ namespace RunTimeParameters {
 
       atol_fixed_point = prm.get_double("atol_fixed_point");
       rtol_fixed_point = prm.get_double("rtol_fixed_point");
-
-      l_mixing = prm.get_double("l_mixing");
     }
     prm.leave_subsection();
 
