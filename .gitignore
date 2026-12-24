@@ -15,8 +15,7 @@
 */cmake_install.cmake
 */*
 !include/*
-!examples/
-!examples/**
 
 .DS_Store
 */.DS_Store
+compile_commands.json
