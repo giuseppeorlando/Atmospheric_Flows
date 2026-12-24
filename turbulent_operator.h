@@ -559,7 +559,7 @@ namespace Turbulent_Diffusivity {
         phi_u[s - 1].reinit(cell);
         phi_u[s - 1].gather_evaluate(src[2*(s-1)], EvaluationFlags::values | EvaluationFlags::gradients);
         phi_theta[s - 1].reinit(cell);
-        phi_theta[s - 1].gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::gradients);
+        phi_theta[s - 1].gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values | EvaluationFlags::gradients);
       }
 
       phi.reinit(cell);
@@ -577,7 +577,7 @@ namespace Turbulent_Diffusivity {
           const auto& grad_theta_s = phi_theta[s - 1].get_gradient(q);
 
           const auto& mod_squared_grad_uz_s = grad_u_s[0][dim - 1]*grad_u_s[0][dim - 1];
-          const auto& Ri_s                  = inv_Fr2*grad_theta_s[dim - 1]/mod_squared_grad_uz_s;
+          const auto& Ri_s                  = inv_Fr2*grad_theta_s[dim - 1]/(phi_theta[s - 1].get_value(q)*mod_squared_grad_uz_s);
 
           VectorizedArray<Number> b;
           VectorizedArray<Number> beta;
@@ -655,8 +655,8 @@ namespace Turbulent_Diffusivity {
           // Retrieve the useful fields
           phi_u_m.gather_evaluate(src[2*(s-1)], EvaluationFlags::values | EvaluationFlags::gradients);
           phi_u_p.gather_evaluate(src[2*(s-1)], EvaluationFlags::values | EvaluationFlags::gradients);
-          phi_theta_m.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::gradients);
-          phi_theta_p.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::gradients);
+          phi_theta_m.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values | EvaluationFlags::gradients);
+          phi_theta_p.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values | EvaluationFlags::gradients);
 
           const auto& grad_u_s_m     = phi_u_m.get_gradient(q);
           const auto& grad_u_s_p     = phi_u_p.get_gradient(q);
@@ -665,8 +665,8 @@ namespace Turbulent_Diffusivity {
 
           const auto& mod_squared_grad_uz_s_m = grad_u_s_m[0][dim - 1]*grad_u_s_m[0][dim - 1];
           const auto& mod_squared_grad_uz_s_p = grad_u_s_p[0][dim - 1]*grad_u_s_p[0][dim - 1];
-          const auto& Ri_s_m                  = inv_Fr2*grad_theta_s_m[dim - 1]/mod_squared_grad_uz_s_m;
-          const auto& Ri_s_p                  = inv_Fr2*grad_theta_s_p[dim - 1]/mod_squared_grad_uz_s_p;
+          const auto& Ri_s_m                  = inv_Fr2*grad_theta_s_m[dim - 1]/(phi_theta_m.get_value(q)*mod_squared_grad_uz_s_m);
+          const auto& Ri_s_p                  = inv_Fr2*grad_theta_s_p[dim - 1]/(phi_theta_p.get_value(q)*mod_squared_grad_uz_s_p);
 
           VectorizedArray<Number> b_m, b_p;
           VectorizedArray<Number> beta_m, beta_p;
@@ -770,7 +770,7 @@ namespace Turbulent_Diffusivity {
       phi_u_curr.reinit(cell);
       phi_u_curr.gather_evaluate(u_curr, EvaluationFlags::gradients);
       phi_theta_curr.reinit(cell);
-      phi_theta_curr.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
 
       phi.reinit(cell);
       phi.gather_evaluate(src, EvaluationFlags::values | EvaluationFlags::gradients);
@@ -784,7 +784,7 @@ namespace Turbulent_Diffusivity {
         const auto& grad_theta_curr = phi_theta_curr.get_gradient(q);
 
         const auto& mod_squared_grad_uz_curr = grad_u_curr[0][dim - 1]*grad_u_curr[0][dim - 1];
-        const auto& Ri_curr                  = inv_Fr2*grad_theta_curr[dim - 1]/mod_squared_grad_uz_curr;
+        const auto& Ri_curr                  = inv_Fr2*grad_theta_curr[dim - 1]/(phi_theta_curr.get_value(q)*mod_squared_grad_uz_curr);
         VectorizedArray<Number> b;
         VectorizedArray<Number> beta;
         for(unsigned idx = 0; idx < VectorizedArray<Number>::size(); ++idx) {
@@ -841,9 +841,9 @@ namespace Turbulent_Diffusivity {
       phi_u_curr_p.reinit(face);
       phi_u_curr_p.gather_evaluate(u_curr, EvaluationFlags::gradients);
       phi_theta_curr_m.reinit(face);
-      phi_theta_curr_m.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr_m.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
       phi_theta_curr_p.reinit(face);
-      phi_theta_curr_p.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr_p.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
 
       phi_m.reinit(face);
       phi_m.gather_evaluate(src, EvaluationFlags::values | EvaluationFlags::gradients);
@@ -867,8 +867,8 @@ namespace Turbulent_Diffusivity {
 
         const auto& mod_squared_grad_uz_curr_m = grad_u_curr_m[0][dim - 1]*grad_u_curr_m[0][dim - 1];
         const auto& mod_squared_grad_uz_curr_p = grad_u_curr_p[0][dim - 1]*grad_u_curr_p[0][dim - 1];
-        const auto& Ri_curr_m                  = inv_Fr2*grad_theta_curr_m[dim - 1]/mod_squared_grad_uz_curr_m;
-        const auto& Ri_curr_p                  = inv_Fr2*grad_theta_curr_p[dim - 1]/mod_squared_grad_uz_curr_p;
+        const auto& Ri_curr_m                  = inv_Fr2*grad_theta_curr_m[dim - 1]/(phi_theta_curr_m.get_value(q)*mod_squared_grad_uz_curr_m);
+        const auto& Ri_curr_p                  = inv_Fr2*grad_theta_curr_p[dim - 1]/(phi_theta_curr_p.get_value(q)*mod_squared_grad_uz_curr_p);
         VectorizedArray<Number> b_m, b_p;
         VectorizedArray<Number> beta_m, beta_p;
         for(unsigned idx = 0; idx < VectorizedArray<Number>::size(); ++idx) {
@@ -973,7 +973,7 @@ namespace Turbulent_Diffusivity {
           const auto& grad_theta_s = phi_theta[s - 1].get_gradient(q);
 
           const auto& mod_squared_grad_uz_s = grad_u_s[0][dim - 1]*grad_u_s[0][dim - 1];
-          const auto& Ri_s                  = inv_Fr2*grad_theta_s[dim - 1]/mod_squared_grad_uz_s;
+          const auto& Ri_s                  = inv_Fr2*grad_theta_s[dim - 1]/(phi_theta[s - 1].get_value(q)*mod_squared_grad_uz_s);
 
           VectorizedArray<Number> b;
           VectorizedArray<Number> beta;
@@ -1062,8 +1062,8 @@ namespace Turbulent_Diffusivity {
 
           const auto& mod_squared_grad_uz_s_m = grad_u_s_m[0][dim - 1]*grad_u_s_m[0][dim - 1];
           const auto& mod_squared_grad_uz_s_p = grad_u_s_p[0][dim - 1]*grad_u_s_p[0][dim - 1];
-          const auto& Ri_s_m                  = inv_Fr2*grad_theta_s_m[dim - 1]/mod_squared_grad_uz_s_m;
-          const auto& Ri_s_p                  = inv_Fr2*grad_theta_s_p[dim - 1]/mod_squared_grad_uz_s_p;
+          const auto& Ri_s_m                  = inv_Fr2*grad_theta_s_m[dim - 1]/(phi_theta_m.get_value(q)*mod_squared_grad_uz_s_m);
+          const auto& Ri_s_p                  = inv_Fr2*grad_theta_s_p[dim - 1]/(phi_theta_p.get_value(q)*mod_squared_grad_uz_s_p);
 
           VectorizedArray<Number> b_m, b_p;
           VectorizedArray<Number> beta_m, beta_p;
@@ -1171,7 +1171,7 @@ namespace Turbulent_Diffusivity {
       phi_u_curr.reinit(cell);
       phi_u_curr.gather_evaluate(u_curr, EvaluationFlags::gradients);
       phi_theta_curr.reinit(cell);
-      phi_theta_curr.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
 
       phi.reinit(cell);
       phi.gather_evaluate(src, EvaluationFlags::values | EvaluationFlags::gradients);
@@ -1182,7 +1182,7 @@ namespace Turbulent_Diffusivity {
         const auto& grad_theta_curr = phi_theta_curr.get_gradient(q);
 
         const auto& mod_squared_grad_uz_curr = grad_u_curr[0][dim - 1]*grad_u_curr[0][dim - 1];
-        const auto& Ri_curr                  = inv_Fr2*grad_theta_curr[dim - 1]/mod_squared_grad_uz_curr;
+        const auto& Ri_curr                  = inv_Fr2*grad_theta_curr[dim - 1]/(phi_theta_curr.get_value(q)*mod_squared_grad_uz_curr);
         VectorizedArray<Number> b;
         VectorizedArray<Number> beta;
         for(unsigned idx = 0; idx < VectorizedArray<Number>::size(); ++idx) {
@@ -1239,9 +1239,9 @@ namespace Turbulent_Diffusivity {
       phi_u_curr_p.reinit(face);
       phi_u_curr_p.gather_evaluate(u_curr, EvaluationFlags::gradients);
       phi_theta_curr_m.reinit(face);
-      phi_theta_curr_m.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr_m.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
       phi_theta_curr_p.reinit(face);
-      phi_theta_curr_p.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr_p.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
 
       phi_m.reinit(face);
       phi_m.gather_evaluate(src, EvaluationFlags::values | EvaluationFlags::gradients);
@@ -1265,8 +1265,8 @@ namespace Turbulent_Diffusivity {
 
         const auto& mod_squared_grad_uz_curr_m = grad_u_curr_m[0][dim - 1]*grad_u_curr_m[0][dim - 1];
         const auto& mod_squared_grad_uz_curr_p = grad_u_curr_p[0][dim - 1]*grad_u_curr_p[0][dim - 1];
-        const auto& Ri_curr_m                  = inv_Fr2*grad_theta_curr_m[dim - 1]/mod_squared_grad_uz_curr_m;
-        const auto& Ri_curr_p                  = inv_Fr2*grad_theta_curr_p[dim - 1]/mod_squared_grad_uz_curr_p;
+        const auto& Ri_curr_m                  = inv_Fr2*grad_theta_curr_m[dim - 1]/(phi_theta_curr_m.get_value(q)*mod_squared_grad_uz_curr_m);
+        const auto& Ri_curr_p                  = inv_Fr2*grad_theta_curr_p[dim - 1]/(phi_theta_curr_p.get_value(q)*mod_squared_grad_uz_curr_p);
         VectorizedArray<Number> b_m, b_p;
         VectorizedArray<Number> beta_m, beta_p;
         for(unsigned idx = 0; idx < VectorizedArray<Number>::size(); ++idx) {
@@ -1396,7 +1396,7 @@ namespace Turbulent_Diffusivity {
       phi_u_curr.reinit(cell);
       phi_u_curr.gather_evaluate(u_curr, EvaluationFlags::gradients);
       phi_theta_curr.reinit(cell);
-      phi_theta_curr.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
 
       phi.reinit(cell);
 
@@ -1414,7 +1414,7 @@ namespace Turbulent_Diffusivity {
           const auto& grad_theta_curr = phi_theta_curr.get_gradient(q);
 
           const auto& mod_squared_grad_uz_curr = grad_u_curr[0][dim - 1]*grad_u_curr[0][dim - 1];
-          const auto& Ri_curr                  = inv_Fr2*grad_theta_curr[dim - 1]/mod_squared_grad_uz_curr;
+          const auto& Ri_curr                  = inv_Fr2*grad_theta_curr[dim - 1]/(phi_theta_curr.get_value(q)*mod_squared_grad_uz_curr);
           VectorizedArray<Number> b;
           VectorizedArray<Number> beta;
           for(unsigned idx = 0; idx < VectorizedArray<Number>::size(); ++idx) {
@@ -1481,9 +1481,9 @@ namespace Turbulent_Diffusivity {
       phi_u_curr_p.reinit(face);
       phi_u_curr_p.gather_evaluate(u_curr, EvaluationFlags::gradients);
       phi_theta_curr_m.reinit(face);
-      phi_theta_curr_m.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr_m.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
       phi_theta_curr_p.reinit(face);
-      phi_theta_curr_p.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr_p.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
 
       phi_m.reinit(face);
       phi_p.reinit(face);
@@ -1515,8 +1515,8 @@ namespace Turbulent_Diffusivity {
 
           const auto& mod_squared_grad_uz_curr_m = grad_u_curr_m[0][dim - 1]*grad_u_curr_m[0][dim - 1];
           const auto& mod_squared_grad_uz_curr_p = grad_u_curr_p[0][dim - 1]*grad_u_curr_p[0][dim - 1];
-          const auto& Ri_curr_m                  = inv_Fr2*grad_theta_curr_m[dim - 1]/mod_squared_grad_uz_curr_m;
-          const auto& Ri_curr_p                  = inv_Fr2*grad_theta_curr_p[dim - 1]/mod_squared_grad_uz_curr_p;
+          const auto& Ri_curr_m                  = inv_Fr2*grad_theta_curr_m[dim - 1]/(phi_theta_curr_m.get_value(q)*mod_squared_grad_uz_curr_m);
+          const auto& Ri_curr_p                  = inv_Fr2*grad_theta_curr_p[dim - 1]/(phi_theta_curr_p.get_value(q)*mod_squared_grad_uz_curr_p);
           VectorizedArray<Number> b_m, b_p;
           VectorizedArray<Number> beta_m, beta_p;
           for(unsigned idx = 0; idx < VectorizedArray<Number>::size(); ++idx) {
@@ -1610,7 +1610,7 @@ namespace Turbulent_Diffusivity {
       phi_u_curr.reinit(cell);
       phi_u_curr.gather_evaluate(u_curr, EvaluationFlags::gradients);
       phi_theta_curr.reinit(cell);
-      phi_theta_curr.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
 
       phi.reinit(cell);
 
@@ -1630,7 +1630,7 @@ namespace Turbulent_Diffusivity {
           const auto& grad_theta_curr = phi_theta_curr.get_gradient(q);
 
           const auto& mod_squared_grad_uz_curr = grad_u_curr[0][dim - 1]*grad_u_curr[0][dim - 1];
-          const auto& Ri_curr                  = inv_Fr2*grad_theta_curr[dim - 1]/mod_squared_grad_uz_curr;
+          const auto& Ri_curr                  = inv_Fr2*grad_theta_curr[dim - 1]/(phi_theta_curr.get_value(q)*mod_squared_grad_uz_curr);
           VectorizedArray<Number> b;
           VectorizedArray<Number> beta;
           for(unsigned idx = 0; idx < VectorizedArray<Number>::size(); ++idx) {
@@ -1697,9 +1697,9 @@ namespace Turbulent_Diffusivity {
       phi_u_curr_p.reinit(face);
       phi_u_curr_p.gather_evaluate(u_curr, EvaluationFlags::gradients);
       phi_theta_curr_m.reinit(face);
-      phi_theta_curr_m.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr_m.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
       phi_theta_curr_p.reinit(face);
-      phi_theta_curr_p.gather_evaluate(theta_curr, EvaluationFlags::gradients);
+      phi_theta_curr_p.gather_evaluate(theta_curr, EvaluationFlags::values | EvaluationFlags::gradients);
 
       phi_m.reinit(face);
       phi_p.reinit(face);
@@ -1731,8 +1731,8 @@ namespace Turbulent_Diffusivity {
 
           const auto& mod_squared_grad_uz_curr_m = grad_u_curr_m[0][dim - 1]*grad_u_curr_m[0][dim - 1];
           const auto& mod_squared_grad_uz_curr_p = grad_u_curr_p[0][dim - 1]*grad_u_curr_p[0][dim - 1];
-          const auto& Ri_curr_m                  = inv_Fr2*grad_theta_curr_m[dim - 1]/mod_squared_grad_uz_curr_m;
-          const auto& Ri_curr_p                  = inv_Fr2*grad_theta_curr_p[dim - 1]/mod_squared_grad_uz_curr_p;
+          const auto& Ri_curr_m                  = inv_Fr2*grad_theta_curr_m[dim - 1]/(phi_theta_curr_m.get_value(q)*mod_squared_grad_uz_curr_m);
+          const auto& Ri_curr_p                  = inv_Fr2*grad_theta_curr_p[dim - 1]/(phi_theta_curr_p.get_value(q)*mod_squared_grad_uz_curr_p);
           VectorizedArray<Number> b_m, b_p;
           VectorizedArray<Number> beta_m, beta_p;
           for(unsigned idx = 0; idx < VectorizedArray<Number>::size(); ++idx) {
