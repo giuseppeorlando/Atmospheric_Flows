@@ -165,8 +165,8 @@ public:
    * @param tc_param_file name of the parameter file
    * @param data 'global' parameters in case needed
    */
-   explicit TestCase(const std::string& tc_param_file,
-                     RunTimeParameters::Data_Storage& data);
+  explicit TestCase(const std::string& tc_param_file,
+                    RunTimeParameters::Data_Storage& data);
 
 protected:
   Parameters parameters; /*!< Auxiliary structure for test-case-dependent parameters */
