@@ -262,7 +262,9 @@ saved separately as `u`, `v` (out-of-plane), and `w`.
   velocity and pressure; the hydrostatic balance is removed analytically from the momentum equation, whereas the fluxes are
   computed with the total quantities. As for the main solver, the dimension is fixed at compile time and two-dimensional
   configurations are vertical slices. The rotation term (formulations `R1` and `R2`, see the section Rotation) acts on the
-  velocity perturbation.
+  velocity perturbation. In this branch, the formulation is well-balanced: the fluxes of the background state (also with
+  a non-zero background velocity) and the work of gravity on it are subtracted in the three equations, so that the
+  background state is preserved exactly.
 
 Except for `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`, these modules do not include the rotation term.
 
@@ -278,6 +280,7 @@ The solver including turbulent vertical diffusion (with its alternative implemen
 - `feature/conservation`: `development` plus the analysis of the integral quantities (mass, total energy,
   entropy) and the solvers for the mass matrices.
 - `feature/turbulence`: `development` plus the solver including turbulent vertical diffusion.
+- `feature/well-balancing`: `development` plus the well-balanced perturbation solver and the baroclinic wave test case.
 
 Archived versions are kept as tags: `archive/Parallel_Scaling_EUROHPC_2025` (parallel scaling tests, EuroHPC, 2025).
 
