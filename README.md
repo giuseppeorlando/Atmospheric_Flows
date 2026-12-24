@@ -263,12 +263,20 @@ whereas the maximum velocity is saved in `max_velocity.dat`.
 
 ## Additional Modules
 
-- `LAMINAR_INVERSE_MASS_MATRICES`, `LAMINAR_ITERATIVE_SOLVERS`: alternative implementations of the laminar solver.
+- `LAMINAR_INVERSE_MASS_MATRICES`: the main solver without the rotation term, as before its introduction. The systems with
+  the mass matrices are solved with the cellwise inverse, as in the main solver, so that with `rotation_formulation = none`
+  the two solvers implement the same scheme. It is kept for comparison with the main solver.
+- `LAMINAR_ITERATIVE_SOLVERS`: the first implementation of the laminar solver, without the rotation term. The systems with
+  the mass matrices of density, velocity and energy are solved with the conjugate gradient method (with a geometric multigrid
+  preconditioner for the velocity) instead of the cellwise inverse. It is kept as a reference for the use of iterative
+  solvers for the mass matrices.
 - `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`: alternative solver implementation based on a perturbation formulation
   (as described, e.g., in https://www.sciencedirect.com/science/article/abs/pii/S002199911730030X)
-  with respect to the hydrostatic background state of the test case. As for the main solver, the dimension
-  is fixed at compile time and two-dimensional configurations are vertical slices. The rotation term
-  (formulations `R1` and `R2`, see the section Rotation) acts on the velocity perturbation.
+  with respect to the hydrostatic background state of the test case. The unknowns are the perturbations of density,
+  velocity and pressure; the hydrostatic balance is removed analytically from the momentum equation, whereas the fluxes are
+  computed with the total quantities. As for the main solver, the dimension is fixed at compile time and two-dimensional
+  configurations are vertical slices. The rotation term (formulations `R1` and `R2`, see the section Rotation) acts on the
+  velocity perturbation.
 
 Except for `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`, these modules do not include the rotation term.
 
