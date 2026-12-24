@@ -98,6 +98,7 @@ are read from the file indicated by `test_case_parameters`.
 | `inertia-gravity waves` | Perturbation of the (potential) temperature (background state isothermal or with constant buoyancy frequency) | 2 | `include/test_cases/IGW/ic_IGW.h` |
 | `steady atmosphere` | Hydrostatic background state (isothermal or with constant buoyancy frequency) at rest or with uniform horizontal velocity, to verify its preservation | 2, 3 | `include/test_cases/steady/ic_steady_atmosphere.h` |
 | `cold bubble` | Cold bubble (perturbation of the potential temperature) in a neutral atmosphere at rest (or with constant buoyancy frequency) | 2 | `include/test_cases/cold_bubble/ic_cold_bubble.h` |
+| `baroclinic wave` | For the moment only the background state of the baroclinic wave (isothermal atmosphere with uniform horizontal velocity); the perturbation has still to be added | 2 | `include/test_cases/baroclinic_wave/ic_baroclinic_wave.h` |
 
 The hydrostatic background states shared by the test cases are implemented in `include/test_cases/background_state.h`.
 
