@@ -21,6 +21,7 @@
 #include "IGW/ic_IGW.h"
 #include "steady/ic_steady_atmosphere.h"
 #include "cold_bubble/ic_cold_bubble.h"
+#include "baroclinic_wave/ic_baroclinic_wave.h"
 
 #include <filesystem>
 namespace fs = std::filesystem;
@@ -48,6 +49,9 @@ make_test_case(const std::string& tc_name,
   else if(tc_name == "cold bubble") {
     return std::make_unique<ColdBubbleTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
   }
+  else if(tc_name == "baroclinic wave") {
+    return std::make_unique<BaroclinicWaveTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
+  }
 
   AssertThrow(false,
               dealii::ExcMessage("Unknown test case: " + tc_name));
@@ -71,6 +75,9 @@ void print_help_test_case(const std::string& tc_name) {
   }
   else if(tc_name == "cold bubble") {
     return print_help_tc<RunTimeParameters::ColdBubbleParameters>();
+  }
+  else if(tc_name == "baroclinic wave") {
+    return print_help_tc<RunTimeParameters::BaroclinicWaveParameters>();
   }
 
   AssertThrow(false,
