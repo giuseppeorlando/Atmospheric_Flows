@@ -94,7 +94,7 @@ are read from the file indicated by `test_case_parameters`.
 
 | `test_case` | Description | Dimension | Implementation |
 |---|---|---|---|
-| `3D mountain`, `2D mountain` | Flow over a mountain (background state with constant buoyancy frequency or isothermal). The two names select the same implementation; in two dimensions the damping layers along y are not used | 3, 2 | `include/test_cases/mountain/ic_3D_mountain.h` |
+| `3D mountain`, `2D mountain` | Flow over a mountain (background state with constant buoyancy frequency or isothermal). The two names select the same implementation; in two dimensions the damping layers along y are not used | 3, 2 | `include/test_cases/mountain/ic_mountain.h` |
 | `inertia-gravity waves` | Perturbation of the (potential) temperature (background state isothermal or with constant buoyancy frequency) | 2 | `include/test_cases/IGW/ic_IGW.h` |
 | `steady atmosphere` | Hydrostatic background state (isothermal or with constant buoyancy frequency) at rest or with uniform horizontal velocity, to verify its preservation | 2, 3 | `include/test_cases/steady/ic_steady_atmosphere.h` |
 | `cold bubble` | Cold bubble (perturbation of the potential temperature) in a neutral atmosphere at rest (or with constant buoyancy frequency) | 2 | `include/test_cases/cold_bubble/ic_cold_bubble.h` |
@@ -119,6 +119,7 @@ mpirun -np 20 ./Atmospheric_Flow -p include/test_cases/mountain/parameter-file_3
 | `include/test_cases/IGW/parameter-file_IGW_planetary_scale.prm` | Inertia-gravity waves at planetary scale (isothermal background state) | 2 |
 | `include/test_cases/mountain/parameter-file_3D_nonhydrostatic.prm` | Mountain, non-hydrostatic regime (small domain, constant buoyancy frequency) | 3 |
 | `include/test_cases/mountain/parameter-file_3D_hydrostatic.prm` | Mountain, hydrostatic regime (larger domain, isothermal atmosphere) | 3 |
+| `include/test_cases/mountain/parameter-file_2D_hydrostatic.prm` | Mountain, linear hydrostatic regime (isothermal atmosphere, non-dimensional simulation) | 2 |
 | `include/test_cases/mountain/parameter-file_2D_nonhydrostatic.prm` | Mountain, nonlinear non-hydrostatic regime (constant buoyancy frequency) | 2 |
 | `include/test_cases/cold_bubble/parameter-file_cold_bubble.prm` | Cold bubble in a neutral atmosphere | 2 |
 | `include/test_cases/steady/parameter-file_steady_isothermal.prm` | Isothermal atmosphere at rest | 2 |

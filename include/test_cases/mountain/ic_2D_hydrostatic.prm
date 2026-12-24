@@ -1,0 +1,27 @@
+subsection Physical data
+  # In this subsection we declare the physical data for the specific configuration
+  # (two-dimensional linear hydrostatic flow over a mountain)
+  set h  = 1.0      # Mountain height
+  set xc = 120000.0 # x-center of the mountain
+  set yc = 0.0      # y-center of the mountain (unused in two dimensions)
+  set ac = 10000.0  # semi-width of the mountain
+
+  set background = isothermal # Type of background state ('constant N' or 'isothermal')
+  # The buoyancy frequency is not employed (isothermal atmosphere):
+  # for T_bar = 250 K, N = g/sqrt(cp*T_bar) is approximately 0.0198
+  set u_bar = 20.0     # Background horizontal velocity
+  set p_bar = 100000.0 # Background pressure (z = 0)
+  set T_bar = 250.0    # Background temperature (constant)
+end
+
+subsection Rayleigh damping data
+  # In this subsection we declare some numerical data
+  # related to Rayliegh damping layers
+  # (the layers along y are not used in two dimensions)
+  set z_start        = 15000.0
+  set lambda_z       = 0.3
+  set x_start_left   = 80000.0
+  set lambda_x_left  = 0.3
+  set x_start_right  = 160000.0
+  set lambda_x_right = 0.3
+end

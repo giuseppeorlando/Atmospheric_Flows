@@ -42,7 +42,7 @@
 // the background state separately (see TestCaseBase in include/test_cases/test_case.h).
 // The last coordinate is the vertical one
 //
-namespace IC_Mountain3D {
+namespace IC_Mountain {
   using namespace dealii;
 
   /**
@@ -234,17 +234,17 @@ namespace IC_Mountain3D {
                                                (static_cast<T>(EquationData::Cp_Cv) - static_cast<T>(1.0)));
   }
 
-} // namespace IC_Mountain3D
+} // namespace IC_Mountain
 
 /**
- * @brief 3D mountain test case
+ * @brief Mountain test case (three-dimensional or vertical slice)
  *
  * This type owns all mountain-specific configuration and hides the concrete
  * implementations from the solver.
  */
 template<unsigned dim, typename T = double>
-using Mountain3DTestCase = TestCase<dim, T,
-                                    RunTimeParameters::MountainParameters,
-                                    IC_Mountain3D::Density<dim, T>,
-                                    IC_Mountain3D::Velocity<dim, T>,
-                                    IC_Mountain3D::Pressure<dim, T>>;
+using MountainTestCase = TestCase<dim, T,
+                                  RunTimeParameters::MountainParameters,
+                                  IC_Mountain::Density<dim, T>,
+                                  IC_Mountain::Velocity<dim, T>,
+                                  IC_Mountain::Pressure<dim, T>>;
