@@ -218,6 +218,19 @@ rotation term:
   `Atmospheric_Flow_turbulent.cc` and `turbulent_operator.h`: solver including
   turbulent vertical diffusion.
 
+The turbulent solver is developed further in the branch `feature/turbulence`.
+
+---
+
+## Branches
+
+- `master`: this version (release `v1.0.0`).
+- `development`: current development version (the branch `Mesoscale` is kept aligned with it).
+- `feature/conservation`: analysis of the integral quantities (mass, total energy, entropy) and solvers for
+  the mass matrices.
+- `feature/turbulence`: solver including turbulent vertical diffusion.
+- `archive/Parallel_Scaling_EUROHPC_2025`: archived branch of the parallel scaling tests (EuroHPC, 2025).
+
 ---
 
 ## License
