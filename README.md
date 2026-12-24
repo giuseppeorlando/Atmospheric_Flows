@@ -1,4 +1,4 @@
-# Atmospheric Flow Solver with Rotation
+# Atmospheric Flow Solver
 
 Source code for atmospheric dynamics simulations in [*deal.II*](https://www.dealii.org/).
 The solver is based on a high-order Discontinuous Galerkin (DG) spatial discretization combined with an IMEX time integration strategy, as described in
@@ -7,20 +7,17 @@ The solver is based on a high-order Discontinuous Galerkin (DG) spatial discreti
 > simulations with adaptive mesh refinement". In: Journal of Computational and Applied Mathematics
 > (2023), p. 115124.
 
-The present version extends the solver over orography to include rotational (Coriolis) effects, as described in
+The solver can simulate three-dimensional flows over idealized orography (**versiera of Agnesi** profile) and
+two-dimensional vertical slices, optionally including rotational (Coriolis) effects, as described in
 
 > L. Bottani, T. Benacchio, G. Orlando, L. Bonaventura, and A. P. Engsig-Karup. "An IMEX-DG solver with
 > non-conforming mesh refinement for atmospheric dynamics with rotation". arXiv preprint
 > [arXiv:2605.29598](https://arxiv.org/abs/2605.29598) (2026).
 
-The rotation terms have been developed by Letizia Bottani, starting from the solver developed by Giuseppe Orlando (branch `Mesoscale` of this repository).
+The rotation terms have been developed by Letizia Bottani (see also the repository
+[Atmospheric_Flows_Rotation](https://github.com/letiziabottani/Atmospheric_Flows_Rotation)).
 
----
-
-## About this version
-
-The code is also available in the separate repository
-[Atmospheric_Flows_Rotation](https://github.com/letiziabottani/Atmospheric_Flows_Rotation), which contains only the files related to the solver with rotation (it does not include the additional modules described below).
+The solver is highly configurable via parameter files, allowing flexible setup of physical, geometrical, and numerical aspects of the simulation.
 
 ---
 
@@ -34,162 +31,198 @@ The code is also available in the separate repository
 
 ---
 
-## Repository structure
-
-- `Atmospheric_Flow.cc`: three-dimensional solver, including simulations over orography.
-- `Atmospheric_Flow_IGW.cc`: two-dimensional vertical-slice solver without orography, used, e.g., for the inertia-gravity wave tests.
-- `euler_operator_rotation.h`, `euler_operator_rotation_R2.h`: Euler operators
-  including the rotation term (see [Rotation operators](#rotation-operators)).
-- `euler_operator.h`: Euler operator without rotation.
-- `include/`: initial and boundary conditions, Rayleigh damping, mapping, numerical fluxes, runtime parameters, and time integrators.
-- `examples/`: parameter files for the test cases.
-- `parameter-file.prm`: default parameter file.
-
----
-
 ## Compilation
 
-The executable is built with CMake. The source file to be compiled is selected
-through the variable `TARGET` in `CMakeLists.txt` (by default `Atmospheric_Flow`):
+The executable is built with CMake and placed in the root of the repository:
 
 ```bash
-mkdir build && cd build
-cmake -DDEAL_II_DIR=/path/to/deal.II ..
-make release
-make
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DDEAL_II_DIR=/path/to/deal.II
+cmake --build build
 ```
 
-To build the two-dimensional vertical-slice solver, set `SET(TARGET "Atmospheric_Flow_IGW")` in `CMakeLists.txt`.
+The script `configure.sh` performs the same operations in `Debug` mode.
+
+### Dimension of the problem
+
+The dimension of the problem is fixed at compile time through the constant `dim` at the beginning of `main()`
+in `Atmospheric_Flow.cc` (by default `dim = 3`). Two-dimensional configurations are interpreted as vertical slices
+in the x-z plane: the velocity has always three components, the second one being the out-of-plane component
+(needed, e.g., for the Coriolis force; see `include/physics/vertical_slice.h`).
+The inertia-gravity waves test case requires `dim = 2`.
 
 ---
 
 ## Running the Solver
 
-After compilation, the 3D solver can be launched as
+After compilation, the executable can be launched as
 
 ```bash
-./build/Atmospheric_Flow
+./Atmospheric_Flow
 ```
 
-If no input file is specified, the solver attempts to read
-`parameter-file.prm` from the current directory.
+If no input file is specified, the solver attempts to read `parameter-file.prm` from the current directory.
 A custom parameter file can be specified using the `-p` (or `--param`) option
 
 ```bash
-./build/Atmospheric_Flow -p <parameter_file>
+./Atmospheric_Flow -p <parameter_file>
 ```
 
 For parallel execution using MPI
 
 ```bash
-mpirun -np <number_of_processes> ./build/Atmospheric_Flow -p <parameter_file>
+mpirun -np <number_of_processes> ./Atmospheric_Flow -p <parameter_file>
 ```
 
-For example
+A help message with the description of all the parameters can be displayed with
 
 ```bash
-mpirun -np 20 ./build/Atmospheric_Flow -p examples/Mountain_3D_smalldomain/parameter-file.prm
+./Atmospheric_Flow -h
 ```
 
-A minimal help message can be displayed with
+whereas the parameters of the test case selected in the parameter file can be displayed with
 
 ```bash
-./build/Atmospheric_Flow -h
+./Atmospheric_Flow -p <parameter_file> --help_test_case
 ```
 
 ---
 
 ## Test cases
 
-The parameter files for the test cases are provided in `examples/`:
+The test case is selected through the parameter `test_case` (subsection `Test case`), whereas its specific parameters
+are read from the file indicated by `test_case_parameters`.
 
-| Folder | Description | Solver |
-|---|---|---|
-| `examples/IGW` | Inertia-gravity waves in a vertical slice | `Atmospheric_Flow_IGW` |
-| `examples/IGW_planetary_scale` | Inertia-gravity waves in a vertical slice at planetary scale | `Atmospheric_Flow_IGW` |
-| `examples/Mountain_3D_smalldomain` | Three-dimensional flow over orography (small domain) | `Atmospheric_Flow` |
-| `examples/Mountain_3D_largerdomain` | Three-dimensional flow over orography (larger domain) | `Atmospheric_Flow` |
+| `test_case` | Description | Dimension | Implementation |
+|---|---|---|---|
+| `3D mountain`, `2D mountain` | Flow over a mountain (background state with constant buoyancy frequency or isothermal). The two names select the same implementation; in two dimensions the damping layers along y are not used | 3, 2 | `include/test_cases/mountain/ic_mountain.h` |
+| `inertia-gravity waves` | Perturbation of the (potential) temperature (background state isothermal or with constant buoyancy frequency) | 2 | `include/test_cases/IGW/ic_IGW.h` |
+| `steady atmosphere` | Hydrostatic background state (isothermal or with constant buoyancy frequency) at rest or with uniform horizontal velocity, to verify its preservation | 2, 3 | `include/test_cases/steady/ic_steady_atmosphere.h` |
+| `cold bubble` | Cold bubble (perturbation of the potential temperature) in a neutral atmosphere at rest (or with constant buoyancy frequency) | 2 | `include/test_cases/cold_bubble/ic_cold_bubble.h` |
+
+The hydrostatic background states shared by the test cases are implemented in `include/test_cases/background_state.h`.
 
 ---
 
-## Rotation operators
+## Examples
 
-Two different operators including the rotation term are provided
+The global parameter files of some configurations (`parameter-file_*.prm`) are provided in the folders of the test cases,
+together with the parameter files of the test cases (`ic_*.prm`). The examples have to be run from the root of the repository, e.g.
 
-- `euler_operator_rotation.h`
-- `euler_operator_rotation_R2.h`
+```bash
+mpirun -np 20 ./Atmospheric_Flow -p include/test_cases/mountain/parameter-file_3D_nonhydrostatic.prm
+```
 
-The differences between the two formulations are discussed in the paper on rotation cited above.
-The intensity of the rotation is determined by the parameter `Rossby` (Rossby number).
+| Global parameter file | Test case | Dimension |
+|---|---|---|
+| `include/test_cases/IGW/parameter-file_IGW_theta.prm` | Inertia-gravity waves, perturbation of the potential temperature (constant buoyancy frequency) | 2 |
+| `include/test_cases/IGW/parameter-file_IGW_isothermal.prm` | Inertia-gravity waves, perturbation of the temperature (isothermal background state) | 2 |
+| `include/test_cases/IGW/parameter-file_IGW_planetary_scale.prm` | Inertia-gravity waves at planetary scale (isothermal background state) | 2 |
+| `include/test_cases/mountain/parameter-file_3D_nonhydrostatic.prm` | Mountain, non-hydrostatic regime (small domain, constant buoyancy frequency) | 3 |
+| `include/test_cases/mountain/parameter-file_3D_hydrostatic.prm` | Mountain, hydrostatic regime (larger domain, isothermal atmosphere) | 3 |
+| `include/test_cases/mountain/parameter-file_2D_hydrostatic.prm` | Mountain, linear hydrostatic regime (isothermal atmosphere, non-dimensional simulation) | 2 |
+| `include/test_cases/mountain/parameter-file_2D_nonhydrostatic.prm` | Mountain, nonlinear non-hydrostatic regime (constant buoyancy frequency) | 2 |
+| `include/test_cases/cold_bubble/parameter-file_cold_bubble.prm` | Cold bubble in a neutral atmosphere | 2 |
+| `include/test_cases/steady/parameter-file_steady_isothermal.prm` | Isothermal atmosphere at rest | 2 |
 
-The operator is selected in the main source file:
+All these examples are dimensional simulations, for which the tolerance of the linear solvers is absolute
+(see [Global parameters](#global-parameters)).
 
-- `Atmospheric_Flow.cc` includes `euler_operator_rotation.h`;
-- `Atmospheric_Flow_IGW.cc` selects the operator by defining exactly one of
-  `ROTATION_R1` (`euler_operator_rotation.h`) or `ROTATION_R2`
-  (`euler_operator_rotation_R2.h`) at the beginning of the file.
+The file `parameter-file.prm` in the root of the repository, read when no input file is specified, is instead a
+non-dimensional version of the 3D non-hydrostatic mountain (`L_ref` = 1 km, `u_ref` = 10 m/s), without rotation, with
+a final time of one hour (`final_time = 36`) and a time step of 4 s (`dt = 0.04`). The tolerances of the fixed point
+and of the linear solvers are therefore relative.
+
+---
+
+## Rotation
+
+Rotational effects are taken into account through the Coriolis force on an f-plane, acting on the velocity
+relative to the background velocity (see `include/physics/rotation.h`). They are controlled by the parameters
+(subsection `Physical data`)
+
+- `Rossby`: the Rossby number;
+- `rotation_formulation`: the formulation of the rotation term
+  - `none`: no rotation (default);
+  - `R1`: the Coriolis force at the current stage is treated through the fixed point loop;
+  - `R2`: the Coriolis force at the current stage is included in the linear system for the pressure,
+    whereas the known contribution of the background velocity is moved to the right-hand side.
+    Also the work of gravity (and of the Coriolis force) in the energy equation at the current stage
+    is included in the linear system for the pressure;
+- `coriolis_force`: whether the Coriolis force is included (default `true`, only for `R1` and `R2`).
+  With `rotation_formulation = R2` and `coriolis_force = false`, only the work of gravity is included
+  in the linear system for the pressure, without rotation (`R1` with `coriolis_force = false` coincides with `none`).
+
+At convergence of the fixed point loop, R1 and R2 solve the same discrete system.
+The two formulations are discussed in the paper on rotation cited above.
+
+> **Note:** for a non-zero background velocity, the work of the Coriolis force acting on the velocity relative
+> to the background velocity is included in the energy equation (see `include/physics/rotation.h`).
 
 ---
 
 ## Configuration
 
-### Domain and Orography Parameters
+### Global parameters
 
-The computational domain and terrain geometry, when applicable, can be defined
-through
+The global parameters (file passed with `-p`) include
 
 - Domain bounds:
   - `x_min`, `x_max`
-  - `y_min`, `y_max`
+  - `y_min`, `y_max` (only in three dimensions)
   - `z_min`, `z_max`
+- Non-dimensional numbers: `Mach`, `Froude`, `Rossby`
+- Reference quantities: `L_ref`, `u_ref`, `p_ref`, `rho_ref` (see [Non-Dimensional Formulation](#non-dimensional-formulation))
+- Time step `dt` (or Courant number `CFL`), initial and final time
+- Initial mesh resolution:
+  - `n_elements_x`
+  - `n_elements_y` (only in three dimensions)
+  - `n_elements_z`
+  - `n_of_refines` (number of global refinements)
+- Solver tolerances:
+  - Fixed-point iteration convergence: `||dp|| < atol_fixed_point + rtol_fixed_point * ||p||`
+  - Linear solver convergence: `||Ax - b|| < atol_iterative + rtol_iterative * ||b||`.
+    For dimensional simulations, `||b||` is dominated by the hydrostatic background state, so that
+    `rtol_iterative` has to be very small and `atol_iterative` determines the accuracy (see the examples)
+
+### Mountain test cases
+
 - Orography parameters:
   - Mountain height: `h`
   - Mountain center coordinates: `xc`, `yc`
   - Mountain semi-width: `ac`
-
-### Initial and Background Conditions
-
-The initial atmospheric state is defined by
-
-- Buoyancy frequency: `N`
-- Background flow and thermodynamic conditions:
+- Initial and background conditions:
+  - Type of background state: `background` (`constant N` or `isothermal`)
+  - Buoyancy frequency: `N` (only for `constant N`, `N = 0` for a neutral atmosphere)
   - Background velocity: `u_bar`
   - Pressure at ground level (`z = 0`): `p_bar`
-  - Temperature at ground level (`z = 0`): `T_bar`
+  - Temperature (`isothermal`) or potential temperature at ground level (`constant N`): `T_bar`
 
-### Numerical Parameters
+The hydrostatic or non-hydrostatic regime is determined by the semi-width of the mountain with respect to `u_bar/N`,
+rather than by the background state.
+- Rayleigh damping layers (subsection `Rayleigh damping data`), configured independently along each spatial direction:
+  - Vertical damping: `z_start`, `lambda_z`
+  - Horizontal damping (x-direction): `x_start_left`, `lambda_x_left`, `x_start_right`, `lambda_x_right`
+  - Horizontal damping (y-direction): `y_start_left`, `lambda_y_left`, `y_start_right`, `lambda_y_right`
 
-#### Mesh
+### Inertia-gravity waves test case
 
-- Initial mesh resolution:
-  - `n_elements_x`
-  - `n_elements_y`
-  - `n_elements_z`
+- Perturbation of the temperature (`isothermal`) or of the potential temperature (`constant N`):
+  - Amplitude: `dT` (`dT = 0` for a background state at rest)
+  - Vertical scale (typically the height of the domain): `H`
+  - Center: `xc`
+  - Semi-width: `ac`
+- Background state:
+  - Type of background state: `background` (`isothermal` or `constant N`)
+  - Buoyancy frequency: `N` (only for `constant N`, `N = 0` for a neutral atmosphere)
+  - Background velocity: `u_bar`
+  - Pressure at ground level (`z = 0`): `p_bar`
+  - Temperature (`isothermal`) or potential temperature at ground level (`constant N`): `T_bar`
 
-#### Rayleigh Damping
+---
 
-Rayleigh damping layers can be configured independently along each spatial
-direction:
+## Non-Dimensional Formulation
 
-- Vertical damping:
-  - `z_start`, `lambda_z`
-- Horizontal damping (x-direction):
-  - `x_start_left`, `lambda_x_left`
-  - `x_start_right`, `lambda_x_right`
-- Horizontal damping (y-direction):
-  - `y_start_left`, `lambda_y_left`
-  - `y_start_right`, `lambda_y_right`
-
-#### Solver Tolerances
-
-- Fixed-point iteration convergence:
-  - `||dp|| < atol_fixed_point + rtol_fixed_point * ||p||`
-- Linear solver convergence:
-  - `||Ax - b|| < atol_iterative + rtol_iterative * ||b||`
-
-### Non-Dimensional Formulation
-
-The solver supports a fully non-dimensional formulation through the specification of reference quantities:
+The solver supports a fully non-dimensional formulation through the specification of reference quantities
 
 - Reference length: `L_ref`
 - Reference velocity: `u_ref`
@@ -197,34 +230,50 @@ The solver supports a fully non-dimensional formulation through the specificatio
 - Reference density: `rho_ref`
 
 > **Note:**
-> - The **Mach**, **Froude** and **Rossby** numbers must still be provided explicitly and
->   are enforced during the simulation.
-> - These reference quantities do not necessarily correspond to physical
->   scales; they are used purely for numerical normalization.
+> - The **Mach**, **Froude** and **Rossby** numbers must still be provided explicitly and are enforced during the simulation.
+> - These reference quantities do not necessarily correspond to physical scales; they are used purely for numerical normalization.
+> - A dimensional simulation is obtained by setting all the reference quantities and the Mach number equal to 1
+>   and the Froude number equal to 1/sqrt(g).
+
+---
+
+## Output
+
+The solution (density `rho`, velocity `u`, pressure `p`) is saved in HDF5/XDMF and VTU format, together with the
+background state and the potential temperature `theta`. The potential temperature is computed in Kelvin from the
+pressure and the density expressed in physical units through the reference quantities, so that it is meaningful
+both for dimensional and non-dimensional simulations. For two-dimensional configurations, the velocity components are
+saved separately as `u`, `v` (out-of-plane), and `w`.
 
 ---
 
 ## Additional Modules
 
-The following modules are provided in separate folders and do not include the
-rotation term:
+- `LAMINAR_INVERSE_MASS_MATRICES`: the main solver without the rotation term, as before its introduction. The systems with
+  the mass matrices are solved with the cellwise inverse, as in the main solver, so that with `rotation_formulation = none`
+  the two solvers implement the same scheme. It is kept for comparison with the main solver.
+- `LAMINAR_ITERATIVE_SOLVERS`: the first implementation of the laminar solver, without the rotation term. The systems with
+  the mass matrices of density, velocity and energy are solved with the conjugate gradient method (with a geometric multigrid
+  preconditioner for the velocity) instead of the cellwise inverse. It is kept as a reference for the use of iterative
+  solvers for the mass matrices.
+- `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`: alternative solver implementation based on a perturbation formulation
+  (as described, e.g., in https://www.sciencedirect.com/science/article/abs/pii/S002199911730030X)
+  with respect to the hydrostatic background state of the test case. The unknowns are the perturbations of density,
+  velocity and pressure; the hydrostatic balance is removed analytically from the momentum equation, whereas the fluxes are
+  computed with the total quantities. As for the main solver, the dimension is fixed at compile time and two-dimensional
+  configurations are vertical slices. The rotation term (formulations `R1` and `R2`, see the section Rotation) acts on the
+  velocity perturbation.
 
-- `LAMINAR_INVERSE_MASS_MATRICES`, `LAMINAR_ITERATIVE_SOLVERS`: alternative
-  implementations of the laminar solver.
-- `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`: alternative solver implementation
-  based on a perturbation formulation (as described, e.g., in
-  https://www.sciencedirect.com/science/article/abs/pii/S002199911730030X).
-- `TURBULENT_INVERSE_MASS_MATRICES`, `TURBULENT_ITERATIVE_SOLVERS`, together with
-  `Atmospheric_Flow_turbulent.cc` and `turbulent_operator.h`: solver including
-  turbulent vertical diffusion.
+Except for `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`, these modules do not include the rotation term.
 
-The turbulent solver is developed further in the branch `feature/turbulence`.
+The solver including turbulent vertical diffusion (with its alternative implementations) is in the branch
+`feature/turbulence`.
 
 ---
 
 ## Branches
 
-- `master`: this version (release `v1.0.0`).
+- `master`: release `v2.0.0` (the previous release `v1.0.0` is kept as a tag).
 - `development`: current development version (the branch `Mesoscale` is kept aligned with it).
 - `feature/conservation`: `development` plus the analysis of the integral quantities (mass, total energy,
   entropy) and the solvers for the mass matrices.
