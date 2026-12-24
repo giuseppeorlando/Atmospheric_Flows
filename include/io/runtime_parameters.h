@@ -564,15 +564,19 @@ namespace RunTimeParameters {
       max_iterations = prm.get_integer("max_iterations");
       atol_iterative = prm.get_double("atol_iterative");
       rtol_iterative = prm.get_double("rtol_iterative");
+
       mass_solver_density  = prm.get("mass_solver_density");
       mass_solver_velocity = prm.get("mass_solver_velocity");
       mass_solver_energy   = prm.get("mass_solver_energy");
       atol_mass            = prm.get_double("atol_mass");
       rtol_mass            = prm.get_double("rtol_mass");
-      mass_preconditioner  = prm.get("mass_preconditioner");
+
+      mass_preconditioner = prm.get("mass_preconditioner");
+
       mass_quadrature_density  = prm.get("mass_quadrature_density");
       mass_quadrature_velocity = prm.get("mass_quadrature_velocity");
       mass_quadrature_energy   = prm.get("mass_quadrature_energy");
+
       mass_quadrature_preconditioner = prm.get("mass_quadrature_preconditioner");
     }
     prm.leave_subsection();
