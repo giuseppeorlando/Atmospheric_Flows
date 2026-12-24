@@ -927,6 +927,8 @@ namespace Atmospheric_Flow {
 
             flux += a[IMEX_stage - 1][s - 1]*dt*
                     ((rho_bar + rho_prime_s)*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s));
+            flux -= a[IMEX_stage - 1][s - 1]*dt*
+                    (rho_bar*VerticalSlice::to_mesh_space<dim>(u_bar)); // Well-balancing term for non-zero u_bar
           }
 
           phi.submit_value(rho_prime_old, q);
@@ -983,6 +985,8 @@ namespace Atmospheric_Flow {
 
             flux += b[s - 1]*dt*
                     ((rho_bar + rho_prime_s)*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s));
+            flux -= b[s - 1]*dt*
+                    (rho_bar*VerticalSlice::to_mesh_space<dim>(u_bar)); // Well-balancing term for non-zero u_bar
           }
 
           phi.submit_value(rho_prime_old, q);
@@ -1075,6 +1079,12 @@ namespace Atmospheric_Flow {
                                                            rho_bar_p + rho_prime_s_p,
                                                            u_bar_p + u_prime_s_p,
                                                            n_minus);
+            flux_num -= a[IMEX_stage - 1][s - 1]*dt*
+                        num_flux.numerical_flux_continuity(rho_bar_m,
+                                                           u_bar_m,
+                                                           rho_bar_p,
+                                                           u_bar_p,
+                                                           n_minus); // Well-balancing term for non-zero u_bar
           }
 
           phi_m.submit_value(-flux_num, q);
@@ -1150,6 +1160,12 @@ namespace Atmospheric_Flow {
                                                            rho_bar_p + rho_prime_s_p,
                                                            u_bar_p + u_prime_s_p,
                                                            n_minus);
+            flux_num -= b[s - 1]*dt*
+                        num_flux.numerical_flux_continuity(rho_bar_m,
+                                                           u_bar_m,
+                                                           rho_bar_p,
+                                                           u_bar_p,
+                                                           n_minus); // Well-balancing term for non-zero u_bar
           }
 
           phi_m.submit_value(-flux_num, q);
@@ -1296,6 +1312,7 @@ namespace Atmospheric_Flow {
 
             flux += a[IMEX_stage - 1][s - 1]*dt*((rho_bar + rho_prime_s)*outer_product(u_bar + u_prime_s, u_bar + u_prime_s)) +
                     a_tilde[IMEX_stage - 1][s - 1]*dt*(inv_Ma2*p_prime_s_times_identity);
+            flux -= a[IMEX_stage - 1][s - 1]*dt*(rho_bar*outer_product(u_bar, u_bar)); // Well-balancing term for non-zero u_bar
 
             gravity_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
                             (inv_Fr2*rho_prime_s*e_k);
@@ -1382,6 +1399,7 @@ namespace Atmospheric_Flow {
 
             flux += b[s - 1]*dt*((rho_bar + rho_prime_s)*outer_product(u_bar + u_prime_s, u_bar + u_prime_s)) +
                     b_tilde[s - 1]*dt*(inv_Ma2*p_prime_s_times_identity);
+            flux -= b[s - 1]*dt*(rho_bar*outer_product(u_bar, u_bar)); // Well-balancing term for non-zero u_bar
 
             gravity_term += b_tilde[s - 1]*dt*
                             (inv_Fr2*rho_prime_s*e_k);
@@ -1493,6 +1511,12 @@ namespace Atmospheric_Flow {
                         num_flux.numerical_flux_momentum_implicit(pres_prime_s_m,
                                                                   pres_prime_s_p,
                                                                   n_minus);
+            flux_num -= a[IMEX_stage - 1][s - 1]*dt*
+                        num_flux.numerical_flux_momentum_explicit(rho_bar_m,
+                                                                  u_bar_m,
+                                                                  rho_bar_p,
+                                                                  u_bar_p,
+                                                                  n_minus); // Well-balancing term for non-zero u_bar
           }
 
           phi_m.submit_value(-flux_num, q);
@@ -1580,6 +1604,12 @@ namespace Atmospheric_Flow {
                         num_flux.numerical_flux_momentum_implicit(pres_prime_s_m,
                                                                   pres_prime_s_p,
                                                                   n_minus);
+            flux_num -= b[s - 1]*dt*
+                        num_flux.numerical_flux_momentum_explicit(rho_bar_m,
+                                                                  u_bar_m,
+                                                                  rho_bar_p,
+                                                                  u_bar_p,
+                                                                  n_minus); // Well-balancing term for non-zero u_bar
           }
 
           phi_m.submit_value(-flux_num, q);
@@ -1973,9 +2003,15 @@ namespace Atmospheric_Flow {
                      (static_cast<Number>(0.5)*Ma2*scalar_product(u_bar + u_prime_s, u_bar + u_prime_s))*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s))
                   + a_tilde[IMEX_stage - 1][s - 1]*dt*
                     (inv_Gamma*((pres_bar + pres_prime_s)*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s)));
+            flux -= a[IMEX_stage - 1][s - 1]*dt*
+                    (rho_bar*(static_cast<Number>(0.5)*Ma2*scalar_product(u_bar, u_bar))*VerticalSlice::to_mesh_space<dim>(u_bar))
+                  + a_tilde[IMEX_stage - 1][s - 1]*dt*
+                    (inv_Gamma*(pres_bar*VerticalSlice::to_mesh_space<dim>(u_bar))); // Well-balancing term for non-zero u_bar
 
             gravity_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
                             (Ma2_ov_Fr2*(rho_bar + rho_prime_s)*(u_bar[EquationData::n_comp_u - 1] + u_prime_s[EquationData::n_comp_u - 1]));
+            gravity_term -= a_tilde[IMEX_stage - 1][s - 1]*dt*
+                            (Ma2_ov_Fr2*rho_bar*u_bar[EquationData::n_comp_u - 1]); // Well-balancing term for non-zero u_bar
 
             if(rotation != Rotation::Formulation::none) {
               rotation_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
@@ -1993,8 +2029,9 @@ namespace Atmospheric_Flow {
           // Enthalpy flux of the background velocity at the current stage. The linear system for the pressure
           // includes only the enthalpy flux of the velocity perturbation, so that the contribution of the
           // background velocity, which depends only on the current pressure of the fixed point loop, is added here
+          // (the flux of the background state p_bar*u_bar is removed, so that only p'*u_bar remains)
           flux += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                  (inv_Gamma*((pres_bar + phi_pres_prime_fixed.get_value(q))*VerticalSlice::to_mesh_space<dim>(u_bar)));
+                  (inv_Gamma*(phi_pres_prime_fixed.get_value(q)*VerticalSlice::to_mesh_space<dim>(u_bar)));
           if(rotation != Rotation::Formulation::R2) {
             gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                             (Ma2_ov_Fr2*(rho_bar + rho_prime_for_fixed_s)*(u_bar[EquationData::n_comp_u - 1] + u_prime_fixed_s[EquationData::n_comp_u - 1]));
@@ -2003,6 +2040,8 @@ namespace Atmospheric_Flow {
             gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                             (Ma2_ov_Fr2*(rho_bar + rho_prime_for_fixed_s)*u_bar[EquationData::n_comp_u - 1]);
           }
+          gravity_term -= a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                          (Ma2_ov_Fr2*rho_bar*u_bar[EquationData::n_comp_u - 1]); // Well-balancing term for non-zero u_bar
 
           // Add last contribution of the work of the Coriolis force. For the R1 formulation, the current velocity
           // perturbation is taken from the fixed point loop. For the R2 formulation, this contribution is included
@@ -2088,9 +2127,15 @@ namespace Atmospheric_Flow {
                      (static_cast<Number>(0.5)*Ma2*scalar_product(u_bar + u_prime_s, u_bar + u_prime_s))*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s))
                   + b_tilde[s - 1]*dt*
                     (inv_Gamma*((pres_bar + pres_prime_s)*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s)));
+            flux -= b[s - 1]*dt*
+                    (rho_bar*(static_cast<Number>(0.5)*Ma2*scalar_product(u_bar, u_bar))*VerticalSlice::to_mesh_space<dim>(u_bar))
+                  + b_tilde[s - 1]*dt*
+                    (inv_Gamma*(pres_bar*VerticalSlice::to_mesh_space<dim>(u_bar))); // Well-balancing term for non-zero u_bar
 
             gravity_term += b_tilde[s - 1]*dt*
                             (Ma2_ov_Fr2*(rho_bar + rho_prime_s)*(u_bar[EquationData::n_comp_u - 1] + u_prime_s[EquationData::n_comp_u - 1]));
+            gravity_term -= b_tilde[s - 1]*dt*
+                            (Ma2_ov_Fr2*rho_bar*u_bar[EquationData::n_comp_u - 1]); // Well-balancing term for non-zero u_bar
 
             if(rotation != Rotation::Formulation::none) {
               rotation_term += b_tilde[s - 1]*dt*
@@ -2217,6 +2262,18 @@ namespace Atmospheric_Flow {
                                                                 u_bar_p + u_prime_s_p,
                                                                 pres_bar_p + pres_prime_s_p,
                                                                 n_minus);
+            flux_num -= a[IMEX_stage - 1][s - 1]*dt*
+                        num_flux.numerical_flux_energy_explicit(rho_bar_m,
+                                                                u_bar_m,
+                                                                rho_bar_p,
+                                                                u_bar_p,
+                                                                n_minus)
+                      + a_tilde[IMEX_stage - 1][s - 1]*dt*
+                        num_flux.numerical_flux_energy_implicit(u_bar_m,
+                                                                pres_bar_m,
+                                                                u_bar_p,
+                                                                pres_bar_p,
+                                                                n_minus); // Well-balancing term for non-zero u_bar
           }
 
           // Compute the contribution at the current stage
@@ -2240,11 +2297,12 @@ namespace Atmospheric_Flow {
                       (static_cast<Number>(0.5)*lambda_fixed_s*jump_rho_e_prime_fixed_s);
 
           // Enthalpy flux of the background velocity at the current stage (centered average; the stabilization
-          // at the current stage is the jump of rho*e above)
+          // at the current stage is the jump of rho*e above). The flux of the background state p_bar*u_bar
+          // is removed, so that only p'*u_bar remains
           flux_num += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                       scalar_product(static_cast<Number>(0.5)*inv_Gamma*
-                                     ((pres_bar_m + pres_prime_fixed_s_m)*u_bar_m +
-                                      (pres_bar_p + pres_prime_fixed_s_p)*u_bar_p), n_minus);
+                                     (pres_prime_fixed_s_m*u_bar_m +
+                                      pres_prime_fixed_s_p*u_bar_p), n_minus);
 
           phi_m.submit_value(-flux_num, q);
           phi_p.submit_value(flux_num, q);
@@ -2341,6 +2399,18 @@ namespace Atmospheric_Flow {
                                                                 u_bar_p + u_prime_s_p,
                                                                 pres_bar_p + pres_prime_s_p,
                                                                 n_minus);
+            flux_num -= b[s - 1]*dt*
+                        num_flux.numerical_flux_energy_explicit(rho_bar_m,
+                                                                u_bar_m,
+                                                                rho_bar_p,
+                                                                u_bar_p,
+                                                                n_minus)
+                      + b_tilde[s - 1]*dt*
+                        num_flux.numerical_flux_energy_implicit(u_bar_m,
+                                                                pres_bar_m,
+                                                                u_bar_p,
+                                                                pres_bar_p,
+                                                                n_minus); // Well-balancing term for non-zero u_bar
           }
 
           phi_m.submit_value(-flux_num, q);
