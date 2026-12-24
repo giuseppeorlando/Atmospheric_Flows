@@ -16,7 +16,7 @@
 
 // Start by including the necessary header files
 //
-#include "mountain/ic_3D_mountain.h"
+#include "mountain/ic_mountain.h"
 #include "mountain/Rayleigh_damping.h"
 #include "IGW/ic_IGW.h"
 #include "steady/ic_steady_atmosphere.h"
@@ -37,7 +37,7 @@ make_test_case(const std::string& tc_name,
                const std::string& tc_param_file,
                Args &&...args) {
   if(tc_name == "3D mountain" || tc_name == "2D mountain") {
-    return std::make_unique<Mountain3DTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
+    return std::make_unique<MountainTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
   }
   else if(tc_name == "inertia-gravity waves") {
     return std::make_unique<IGWTestCase<dim, T>>(tc_param_file, std::forward<Args>(args)...);
