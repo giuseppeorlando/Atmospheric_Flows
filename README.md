@@ -259,7 +259,7 @@ Except for `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`, these modules do not in
 
 ## Branches
 
-- `master`: release `v1.0.0`.
+- `master`: release `v2.0.0` (the previous release `v1.0.0` is kept as a tag).
 - `development`: current development version (the branch `Mesoscale` is kept aligned with it).
 - `feature/conservation`: `development` plus the analysis of the integral quantities (mass, total energy,
   entropy) and the solvers for the mass matrices.
