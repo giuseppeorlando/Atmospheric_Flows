@@ -103,6 +103,8 @@ namespace RunTimeParameters {
 
     double atol_fixed_point; /*!< Absolute tolerance for the fixed point loop */
     double rtol_fixed_point; /*!< Relative tolerance for the fixed point loop */
+    std::string fixed_point_relative_to; /*!< Reference of rtol_fixed_point: 'pressure' (||p||) or
+                                              'step change' (||p - p^n||, change since the beginning of the step) */
 
     /*--- Mesh parameters ---*/
     unsigned n_elements_x;     /*!< Number of (initial) elements along x direction */
@@ -120,6 +122,8 @@ namespace RunTimeParameters {
     unsigned max_iterations; /*!< Maximum number of iterations for the linear solver */
     double   atol_iterative; /*!< Absolute tolerance for the linear solver */
     double   rtol_iterative; /*!< Relative tolerance for the linear solver */
+    std::string linear_solver_relative_to; /*!< Reference of rtol_iterative: 'rhs' (||rhs||) or
+                                                'initial residual' (preconditioned residual at the first iteration) */
 
     /*--- Parameters related to the output ---*/
     bool        verbose;         /*!< Choose if being verbose or not */
@@ -283,6 +287,11 @@ namespace RunTimeParameters {
                         "1e-10",
                         Patterns::Double(0.0),
                         "The relative tolerance for the fixed point loop.");
+      prm.declare_entry("fixed_point_relative_to",
+                        "pressure",
+                        Patterns::Selection("pressure|step change"),
+                        "Reference of rtol_fixed_point: the pressure (||p||, Linfty) or its change since the "
+                        "beginning of the time step (||p - p^n||, Linfty).");
     }
     prm.leave_subsection();
 
@@ -341,6 +350,11 @@ namespace RunTimeParameters {
                         "1e-12",
                         Patterns::Double(0.0),
                         "The relative tolerance for the linear solver.");
+      prm.declare_entry("linear_solver_relative_to",
+                        "rhs",
+                        Patterns::Selection("rhs|initial residual"),
+                        "Reference of rtol_iterative: the norm of the right-hand side, or the preconditioned "
+                        "residual at the first iteration (ReductionControl, atol_iterative as lower bound).");
     }
     prm.leave_subsection();
 
@@ -475,6 +489,7 @@ namespace RunTimeParameters {
 
       atol_fixed_point = prm.get_double("atol_fixed_point");
       rtol_fixed_point = prm.get_double("rtol_fixed_point");
+      fixed_point_relative_to = prm.get("fixed_point_relative_to");
     }
     prm.leave_subsection();
 
@@ -500,6 +515,7 @@ namespace RunTimeParameters {
       max_iterations = prm.get_integer("max_iterations");
       atol_iterative = prm.get_double("atol_iterative");
       rtol_iterative = prm.get_double("rtol_iterative");
+      linear_solver_relative_to = prm.get("linear_solver_relative_to");
     }
     prm.leave_subsection();
 

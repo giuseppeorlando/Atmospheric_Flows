@@ -118,6 +118,7 @@ protected:
   unsigned max_its;        /*!< Auxiliary variable for the maximum number of iterations of linear solvers */
   Number   atol_iterative; /*!< Auxiliary variable for the absolute tolerance of linear solvers */
   Number   rtol_iterative; /*!< Auxiliary variable for the relative tolerance of linear solvers */
+  bool     linear_solver_reduction; /*!< rtol_iterative relative to the initial residual instead of ||rhs|| */
 
   // Domain discretization
   parallel::distributed::Triangulation<dim> triangulation; /*!< The variable which stores the mesh */
@@ -153,6 +154,7 @@ protected:
   std::vector<Vec> pres_s;
   Vec pres_fixed;
   Vec dpres_fixed;
+  Vec dpres_step; /*!< Change of the pressure since the beginning of the time step (fixed point criterion) */
   Vec rhs_pres;
 
   // Background fields
@@ -305,6 +307,7 @@ private:
 
   Number atol_fixed_point; /*!< Auxiliary variable for the absolute tolerance of fixed point loop */
   Number rtol_fixed_point; /*!< Auxiliary variable for the relative tolerance of fixed point loop */
+  bool   fixed_point_step_change; /*!< rtol_fixed_point relative to ||p - p^n|| instead of ||p|| */
 
   Vector<Number> Linfty_error_per_cell_pres; /*!< Auxiliary vector to verify convergence of the fixed point loop */
 
@@ -363,6 +366,7 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
   max_its(data.max_iterations),
   atol_iterative(static_cast<Number>(data.atol_iterative)),
   rtol_iterative(static_cast<Number>(data.rtol_iterative)),
+  linear_solver_reduction(data.linear_solver_relative_to == "initial residual"),
   /*--- Space discretization ---*/
   triangulation(MPI_COMM_WORLD,
                 parallel::distributed::Triangulation<dim>::limit_level_difference_at_vertices,
@@ -398,6 +402,7 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
   euler_matrix(data, explicit_RK, implicit_RK),
   atol_fixed_point(static_cast<Number>(data.atol_fixed_point)),
   rtol_fixed_point(static_cast<Number>(data.rtol_fixed_point)),
+  fixed_point_step_change(data.fixed_point_relative_to == "step change"),
   Ma(euler_matrix.get_Mach()), inv_Ma(static_cast<Number>(1.0)/Ma),
   gamma(EquationData::Cp_Cv),
   Gamma((gamma - static_cast<Number>(1.0))/gamma),
@@ -654,6 +659,7 @@ void EulerSolver<dim>::setup_dofs() {
   }
   matrix_free_storage->initialize_dof_vector(pres_fixed, EquationData::P_INDEX_DOF);
   matrix_free_storage->initialize_dof_vector(dpres_fixed, EquationData::P_INDEX_DOF);
+  matrix_free_storage->initialize_dof_vector(dpres_step, EquationData::P_INDEX_DOF);
   matrix_free_storage->initialize_dof_vector(rhs_pres, EquationData::P_INDEX_DOF);
 
   // Initialize the variables related to the density
@@ -960,11 +966,22 @@ void EulerSolver<dim>::pressure_fixed_point() {
   euler_matrix.compute_diagonal();
   preconditioner_Jacobi.initialize(euler_matrix);
 
-  // Solve the linear system for the pressure
-  SolverControl solver_control(max_its, atol_iterative + rtol_iterative*rhs_pres.l2_norm(), false, true);
-  SolverGMRES<Vec> gmres(solver_control);
+  // Solve the linear system for the pressure. With 'initial residual', GMRES stops when the (preconditioned)
+  // residual is below max(atol_iterative, rtol_iterative*r_0), r_0 being the residual of the initial guess
+  // (the previous fixed point iterate): the criterion does not depend on the background state and on the
+  // reference quantities, and it becomes tighter as the fixed point loop converges (inexact Picard iteration)
+  if(linear_solver_reduction) {
+    ReductionControl solver_control(max_its, atol_iterative, rtol_iterative, false, true);
+    SolverGMRES<Vec> gmres(solver_control);
 
-  gmres.solve(euler_matrix, pres_fixed, rhs_pres, preconditioner_Jacobi);
+    gmres.solve(euler_matrix, pres_fixed, rhs_pres, preconditioner_Jacobi);
+  }
+  else {
+    SolverControl solver_control(max_its, atol_iterative + rtol_iterative*rhs_pres.l2_norm(), false, true);
+    SolverGMRES<Vec> gmres(solver_control);
+
+    gmres.solve(euler_matrix, pres_fixed, rhs_pres, preconditioner_Jacobi);
+  }
 }
 
 // Auxiliary routine for the fixed point loop
@@ -989,8 +1006,15 @@ unsigned EulerSolver<dim>::perform_fixed_point_loop() {
     pressure_fixed_point();
     update_velocity();
 
-    // Compute the relative error for the pressure
-    VectorTools::integrate_difference(dof_handler_pressure, pres_fixed, Functions::ZeroFunction<dim, Number>(),
+    // Compute the relative error for the pressure. The reference is the pressure itself or, with 'step change',
+    // its change since the beginning of the time step (pres_s.front() = p^n during the internal stages), so that
+    // the criterion does not depend on the background state
+    if(fixed_point_step_change) {
+      dpres_step.equ(static_cast<Number>(1.0), pres_fixed);
+      dpres_step.add(static_cast<Number>(-1.0), pres_s.front());
+    }
+    VectorTools::integrate_difference(dof_handler_pressure, fixed_point_step_change ? dpres_step : pres_fixed,
+                                      Functions::ZeroFunction<dim, Number>(),
                                       Linfty_error_per_cell_pres, quadrature_pressure, VectorTools::Linfty_norm);
     const auto den = VectorTools::compute_global_error(triangulation, Linfty_error_per_cell_pres, VectorTools::Linfty_norm);
     dpres_fixed.add(static_cast<Number>(-1.0), pres_fixed);
