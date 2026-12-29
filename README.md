@@ -160,6 +160,28 @@ The two formulations are discussed in the paper on rotation cited above.
 
 ---
 
+## Energy equation
+
+The form of the energy equation is controlled by the parameters (subsection `Physical data`)
+
+- `energy_formulation`:
+  - `gravity work` (default): equation for the total energy rho E, with the work of gravity as a source term,
+    whose contribution at the current stage is treated through the fixed point loop (or in the linear system for the
+    pressure with `R2`);
+  - `potential energy`: equation in divergence form for rho E + rho Phi, with Phi = (Ma^2/Fr^2) z, without
+    source terms (not available with `rotation_formulation = R2`);
+- `potential_energy_treatment` (only for `potential energy`): `implicit` (default), the potential energy flux
+  rho Phi u is treated as the enthalpy flux, with the contribution at the current stage in the linear system for the
+  pressure, or `explicit`, as the mass flux.
+
+> **Note:** since the density is updated explicitly, the formulation with the potential energy is not equivalent to
+> the one with the work of gravity: with the implicit treatment, the term Phi times the divergence of the mass flux
+> is not compensated by the update of the density, whereas with the explicit treatment the work of gravity becomes
+> explicit. In the tests on atmospheres at rest both treatments are unstable for time steps for which the formulation
+> with the work of gravity is stable.
+
+---
+
 ## Configuration
 
 ### Global parameters
@@ -291,7 +313,7 @@ The solver including turbulent vertical diffusion (with its alternative implemen
 - `master`: release `v2.0.1` (the previous releases `v1.0.0` and `v2.0.0` are kept as tags).
 - `development`: current development version (the branch `Mesoscale` is kept aligned with it).
 - `feature/conservation`: `development` plus the analysis of the integral quantities (mass, total energy,
-  entropy) and the solvers for the mass matrices.
+  entropy), the solvers for the mass matrices and the energy equation with the potential energy.
 - `feature/turbulence`: `development` plus the solver including turbulent vertical diffusion.
 
 Archived versions are kept as tags: `archive/Parallel_Scaling_EUROHPC_2025` (parallel scaling tests, EuroHPC, 2025).

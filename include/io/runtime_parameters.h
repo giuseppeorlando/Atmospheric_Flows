@@ -87,6 +87,11 @@ namespace RunTimeParameters {
     std::string rotation_formulation; /*!< Formulation of the rotation term ('none' for no rotation) */
     bool        coriolis_force;       /*!< Flag to include the Coriolis force (only for 'R1' and 'R2') */
 
+    std::string energy_formulation; /*!< Form of the energy equation: 'gravity work' (work of gravity as a source)
+                                         or 'potential energy' (potential energy included in the energy, no source) */
+    std::string potential_energy_treatment; /*!< Treatment of the potential energy flux: 'implicit' (as the enthalpy flux)
+                                                 or 'explicit' (as the mass flux) */
+
     double L_ref;   /*!< Reference length */
     double u_ref;   /*!< Reference velocity */
     double p_ref;   /*!< Reference pressure */
@@ -234,6 +239,18 @@ namespace RunTimeParameters {
                         Patterns::Selection("none|R1|R2"),
                         "Formulation of the rotation term: 'none' (no rotation), 'R1' or 'R2' "
                         "(see include/physics/rotation.h).");
+      prm.declare_entry("energy_formulation",
+                        "gravity work",
+                        Patterns::Selection("gravity work|potential energy"),
+                        "Form of the energy equation: 'gravity work' (equation for the total energy rho*E with the work "
+                        "of gravity as a source) or 'potential energy' (equation for rho*E + rho*Phi, Phi = (Ma^2/Fr^2)*z, "
+                        "in divergence form, without the work of gravity). Not available with the R2 formulation.");
+      prm.declare_entry("potential_energy_treatment",
+                        "implicit",
+                        Patterns::Selection("implicit|explicit"),
+                        "Treatment of the potential energy flux rho*Phi*u with 'energy_formulation = potential energy': "
+                        "'implicit' (as the enthalpy flux, with the contribution at the current stage in the linear "
+                        "system for the pressure) or 'explicit' (as the mass flux).");
       prm.declare_entry("coriolis_force",
                         "true",
                         Patterns::Bool(),
@@ -509,6 +526,9 @@ namespace RunTimeParameters {
       Rossby               = prm.get_double("Rossby");
       rotation_formulation = prm.get("rotation_formulation");
       coriolis_force       = prm.get_bool("coriolis_force");
+
+      energy_formulation         = prm.get("energy_formulation");
+      potential_energy_treatment = prm.get("potential_energy_treatment");
 
       L_ref   = prm.get_double("L_ref");
       u_ref   = prm.get_double("u_ref");

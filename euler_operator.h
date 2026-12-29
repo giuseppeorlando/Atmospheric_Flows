@@ -256,6 +256,12 @@ namespace Atmospheric_Flow {
     Rotation::Formulation rotation; /*!< Formulation of the rotation term */
     bool                  coriolis_force; /*!< Flag for the Coriolis force (false without rotation, so that,
                                                e.g., R2 treats only the work of gravity implicitly) */
+    bool                  potential_energy; /*!< Flag for the energy equation in divergence form with the potential
+                                               energy rho*Phi, Phi = (Ma^2/Fr^2)*z (no work of gravity) */
+    bool                  potential_energy_implicit; /*!< Flag for the treatment of the potential energy flux rho*Phi*u:
+                                                          as the enthalpy flux (implicit coefficients, contribution
+                                                          at the current stage in the linear system for the pressure)
+                                                          or as the mass flux (explicit coefficients) */
 
     Number dt; /*!< Time step */
 
@@ -635,7 +641,7 @@ namespace Atmospheric_Flow {
                 Vec>::
   EULEROperator():
     MatrixFreeOperators::Base<dim, Vec>(), Ma(), Fr(), Ro(),
-    rotation(Rotation::Formulation::none), coriolis_force(false), dt(),
+    rotation(Rotation::Formulation::none), coriolis_force(false), potential_energy(false), potential_energy_implicit(true), dt(),
     IMEX_stage(1), Euler_stage(1), num_flux(),
     Ma2(), inv_Ma2(), inv_Fr2(), Ma2_ov_Fr2(),
     gamma_m1(static_cast<Number>(EquationData::Cp_Cv) - static_cast<Number>(1.0)),
@@ -678,6 +684,8 @@ namespace Atmospheric_Flow {
     Ro(static_cast<Number>(data.Rossby)),
     rotation(Rotation::string_to_formulation(data.rotation_formulation)),
     coriolis_force(rotation != Rotation::Formulation::none && data.coriolis_force),
+    potential_energy(data.energy_formulation == "potential energy"),
+    potential_energy_implicit(data.potential_energy_treatment == "implicit"),
     dt(data.dt),
     n_stages(explicit_RK.get_n_stages()),
     IMEX_stage(1), Euler_stage(1), num_flux(Ma),
@@ -719,6 +727,11 @@ namespace Atmospheric_Flow {
       // In presence of the Coriolis force, the Rossby number has to be strictly positive
       AssertThrow(!coriolis_force || Ro > static_cast<Number>(0.0),
                   ExcMessage("The Rossby number has to be positive in presence of rotation."));
+
+      // With the potential energy in the energy equation there is no work of gravity, which the R2 formulation
+      // includes in the linear system for the pressure
+      AssertThrow(!potential_energy || rotation != Rotation::Formulation::R2,
+                  ExcMessage("The 'potential energy' formulation is not available with the R2 rotation formulation."));
     }
 
 
@@ -1911,8 +1924,12 @@ namespace Atmospheric_Flow {
           const auto& rho_old  = phi_rho.front().get_value(q);
           const auto& u_old    = phi_u.front().get_value(q);
           const auto& pres_old = phi_pres.front().get_value(q);
+          // With the potential energy formulation, the energy includes rho*Phi, Phi = (Ma^2/Fr^2)*z
+          // (the vertical direction is always the last coordinate)
+          const auto& Phi      = Ma2_ov_Fr2*phi.quadrature_point(q)[dim - 1];
           const auto& rhoE_old = inv_gamma_m1*pres_old
-                               + rho_old*(0.5*Ma2*scalar_product(u_old, u_old));
+                               + rho_old*(0.5*Ma2*scalar_product(u_old, u_old))
+                               + (potential_energy ? rho_old*Phi : make_vectorized_array<Number>(0.0));
 
           // Compute the quantities at the previous stages
           Tensor<1, dim, VectorizedArray<Number>> flux;
@@ -1930,8 +1947,17 @@ namespace Atmospheric_Flow {
                   + a_tilde[IMEX_stage - 1][s - 1]*dt*
                     (inv_Gamma*(pres_s*u_s_mesh));
 
-            gravity_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
-                            (Ma2_ov_Fr2*rho_s*u_s[EquationData::n_comp_u - 1]);
+            // Potential energy flux rho*Phi*u, treated as the enthalpy flux (implicit coefficients, the contribution
+            // at the current stage is in the linear system for the pressure) or as the mass flux (explicit
+            // coefficients), or work of gravity
+            if(potential_energy) {
+              flux += (potential_energy_implicit ? a_tilde[IMEX_stage - 1][s - 1] : a[IMEX_stage - 1][s - 1])*dt*
+                      (Phi*VerticalSlice::to_mesh_space<dim>(num_flux.physical_flux_continuity(rho_s, u_s)));
+            }
+            else {
+              gravity_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
+                              (Ma2_ov_Fr2*rho_s*u_s[EquationData::n_comp_u - 1]);
+            }
 
             if(rotation != Rotation::Formulation::none) {
               rotation_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
@@ -1944,7 +1970,7 @@ namespace Atmospheric_Flow {
           // of the rotation term, this contribution is included in the linear system for the pressure
           const auto& rho_for_fixed_s = phi_rho.back().get_value(q);
           const auto& u_fixed_s       = phi_u.back().get_value(q);
-          if(rotation != Rotation::Formulation::R2) {
+          if(rotation != Rotation::Formulation::R2 && !potential_energy) {
             gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                             (Ma2_ov_Fr2*rho_for_fixed_s*u_fixed_s[EquationData::n_comp_u - 1]);
           }
@@ -1959,8 +1985,11 @@ namespace Atmospheric_Flow {
                                                  Rotation::coriolis_term(rho_for_fixed_s, u_fixed_s - phi_u_bar.get_value(q), inv_Ro)));
           }
 
+          // With the potential energy formulation, also the potential energy at the current stage is known,
+          // since the density has already been updated
           phi.submit_value(rhoE_old -
                            rho_for_fixed_s*(static_cast<Number>(0.5)*Ma2*scalar_product(u_fixed_s, u_fixed_s)) -
+                           (potential_energy ? rho_for_fixed_s*Phi : make_vectorized_array<Number>(0.0)) -
                            gravity_term - rotation_term, q);
           phi.submit_gradient(flux, q);
         }
@@ -2006,8 +2035,12 @@ namespace Atmospheric_Flow {
           const auto& rho_old  = phi_rho.front().get_value(q);
           const auto& u_old    = phi_u.front().get_value(q);
           const auto& pres_old = phi_pres.front().get_value(q);
+          // With the potential energy formulation, the energy includes rho*Phi, Phi = (Ma^2/Fr^2)*z
+          // (the vertical direction is always the last coordinate)
+          const auto& Phi      = Ma2_ov_Fr2*phi.quadrature_point(q)[dim - 1];
           const auto& rhoE_old = inv_gamma_m1*pres_old
-                               + rho_old*(0.5*Ma2*scalar_product(u_old, u_old));
+                               + rho_old*(0.5*Ma2*scalar_product(u_old, u_old))
+                               + (potential_energy ? rho_old*Phi : make_vectorized_array<Number>(0.0));
 
           // Compute the quantities at the previous stages
           Tensor<1, dim, VectorizedArray<Number>> flux;
@@ -2025,8 +2058,15 @@ namespace Atmospheric_Flow {
                   + b_tilde[s - 1]*dt*
                     (inv_Gamma*(pres_s*u_s_mesh));
 
-            gravity_term += b_tilde[s - 1]*dt*
-                            (Ma2_ov_Fr2*rho_s*u_s[EquationData::n_comp_u - 1]);
+            // Potential energy flux rho*Phi*u, treated as the enthalpy flux or as the mass flux, or work of gravity
+            if(potential_energy) {
+              flux += (potential_energy_implicit ? b_tilde[s - 1] : b[s - 1])*dt*
+                      (Phi*VerticalSlice::to_mesh_space<dim>(num_flux.physical_flux_continuity(rho_s, u_s)));
+            }
+            else {
+              gravity_term += b_tilde[s - 1]*dt*
+                              (Ma2_ov_Fr2*rho_s*u_s[EquationData::n_comp_u - 1]);
+            }
 
             if(rotation != Rotation::Formulation::none) {
               rotation_term += b_tilde[s - 1]*dt*
@@ -2040,6 +2080,7 @@ namespace Atmospheric_Flow {
 
           phi.submit_value(rhoE_old -
                            rho_curr*(static_cast<Number>(0.5)*Ma2*scalar_product(u_curr, u_curr)) -
+                           (potential_energy ? rho_curr*Phi : make_vectorized_array<Number>(0.0)) -
                            gravity_term - rotation_term, q);
           phi.submit_gradient(flux, q);
         }
@@ -2118,6 +2159,16 @@ namespace Atmospheric_Flow {
                         num_flux.numerical_flux_energy_implicit(u_s_m, pres_s_m,
                                                                 u_s_p, pres_s_p,
                                                                 n_minus);
+
+            // Potential energy flux: Phi times the numerical flux of the continuity equation (Phi is continuous),
+            // treated as the enthalpy flux or as the mass flux
+            if(potential_energy) {
+              flux_num += (potential_energy_implicit ? a_tilde[IMEX_stage - 1][s - 1] : a[IMEX_stage - 1][s - 1])*dt*
+                          (Ma2_ov_Fr2*phi_m.quadrature_point(q)[dim - 1])*
+                          num_flux.numerical_flux_continuity(rho_s_m, u_s_m,
+                                                             rho_s_p, u_s_p,
+                                                             n_minus);
+            }
           }
 
           // Compute the contribution at the current stage
@@ -2139,6 +2190,17 @@ namespace Atmospheric_Flow {
 
           flux_num += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                       (0.5*lambda_fixed_s*jump_rho_e_fixed_s);
+
+          // Stabilization term of the potential energy flux at the current stage (the density is known, whereas
+          // the centered part is in the linear system for the pressure). Only for the implicit treatment
+          if(potential_energy && potential_energy_implicit) {
+            phi_rho_m.gather_evaluate(src[3*(IMEX_stage - 1)], EvaluationFlags::values);
+            phi_rho_p.gather_evaluate(src[3*(IMEX_stage - 1)], EvaluationFlags::values);
+
+            flux_num += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                        ((Ma2_ov_Fr2*phi_m.quadrature_point(q)[dim - 1])*
+                         (0.5*lambda_fixed_s*(phi_rho_m.get_value(q) - phi_rho_p.get_value(q))));
+          }
 
           phi_m.submit_value(-flux_num, q);
           phi_p.submit_value(flux_num, q);
@@ -2203,6 +2265,16 @@ namespace Atmospheric_Flow {
                         num_flux.numerical_flux_energy_implicit(u_s_m, pres_s_m,
                                                                 u_s_p, pres_s_p,
                                                                 n_minus);
+
+            // Potential energy flux: Phi times the numerical flux of the continuity equation (Phi is continuous),
+            // treated as the enthalpy flux or as the mass flux
+            if(potential_energy) {
+              flux_num += (potential_energy_implicit ? b_tilde[s - 1] : b[s - 1])*dt*
+                          (Ma2_ov_Fr2*phi_m.quadrature_point(q)[dim - 1])*
+                          num_flux.numerical_flux_continuity(rho_s_m, u_s_m,
+                                                             rho_s_p, u_s_p,
+                                                             n_minus);
+            }
           }
 
           phi_m.submit_value(-flux_num, q);
@@ -2527,11 +2599,16 @@ namespace Atmospheric_Flow {
     FEEvaluation_pres phi(data, EquationData::P_INDEX_DOF),
                       phi_pres_fixed(data, EquationData::P_INDEX_DOF);
     FEEvaluation_u    phi_src(data, EquationData::U_INDEX_DOF);
+    FEEvaluation_rho  phi_rho_fixed(data, EquationData::RHO_INDEX_DOF);
 
     // Loop over all cells
     for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
       phi_pres_fixed.reinit(cell);
       phi_pres_fixed.gather_evaluate(pres_fixed, EvaluationFlags::values);
+      if(potential_energy && potential_energy_implicit) {
+        phi_rho_fixed.reinit(cell);
+        phi_rho_fixed.gather_evaluate(rho_for_fixed, EvaluationFlags::values);
+      }
 
       phi_src.reinit(cell);
       phi_src.gather_evaluate(src, EvaluationFlags::values);
@@ -2542,8 +2619,16 @@ namespace Atmospheric_Flow {
       for(const unsigned q : phi.quadrature_point_indices()) {
         const auto& pres_fixed = phi_pres_fixed.get_value(q);
 
-        phi.submit_gradient(-a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                            (inv_Gamma*(pres_fixed*VerticalSlice::to_mesh_space<dim>(phi_src.get_value(q)))), q);
+        auto flux_enthalpy = inv_Gamma*(pres_fixed*VerticalSlice::to_mesh_space<dim>(phi_src.get_value(q)));
+
+        // With the potential energy formulation, the potential energy flux rho*Phi*u at the current stage
+        // is treated as the enthalpy flux, with the density at the current stage (already known)
+        if(potential_energy && potential_energy_implicit) {
+          flux_enthalpy += (phi_rho_fixed.get_value(q)*(Ma2_ov_Fr2*phi.quadrature_point(q)[dim - 1]))*
+                           VerticalSlice::to_mesh_space<dim>(phi_src.get_value(q));
+        }
+
+        phi.submit_gradient(-a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*flux_enthalpy, q);
       }
 
       phi.integrate_scatter(EvaluationFlags::gradients, dst);
@@ -2570,6 +2655,8 @@ namespace Atmospheric_Flow {
                           phi_pres_fixed_p(data, false, EquationData::P_INDEX_DOF);
     FEFaceEvaluation_u    phi_src_m(data, true, EquationData::U_INDEX_DOF),
                           phi_src_p(data, false, EquationData::U_INDEX_DOF);
+    FEFaceEvaluation_rho  phi_rho_fixed_m(data, true, EquationData::RHO_INDEX_DOF),
+                          phi_rho_fixed_p(data, false, EquationData::RHO_INDEX_DOF);
 
     // Loop over all faces
     for(unsigned face = face_range.first; face < face_range.second; ++face) {
@@ -2577,6 +2664,12 @@ namespace Atmospheric_Flow {
       phi_pres_fixed_m.gather_evaluate(pres_fixed, EvaluationFlags::values);
       phi_pres_fixed_p.reinit(face);
       phi_pres_fixed_p.gather_evaluate(pres_fixed, EvaluationFlags::values);
+      if(potential_energy && potential_energy_implicit) {
+        phi_rho_fixed_m.reinit(face);
+        phi_rho_fixed_m.gather_evaluate(rho_for_fixed, EvaluationFlags::values);
+        phi_rho_fixed_p.reinit(face);
+        phi_rho_fixed_p.gather_evaluate(rho_for_fixed, EvaluationFlags::values);
+      }
 
       phi_src_m.reinit(face);
       phi_src_m.gather_evaluate(src, EvaluationFlags::values);
@@ -2593,9 +2686,16 @@ namespace Atmospheric_Flow {
         const auto& pres_fixed_m      = phi_pres_fixed_m.get_value(q);
         const auto& pres_fixed_p      = phi_pres_fixed_p.get_value(q);
 
-        const auto& avg_flux_enthalpy = static_cast<Number>(0.5)*inv_Gamma*
-                                        (pres_fixed_m*phi_src_m.get_value(q) +
-                                         pres_fixed_p*phi_src_p.get_value(q));
+        auto avg_flux_enthalpy = static_cast<Number>(0.5)*inv_Gamma*
+                                 (pres_fixed_m*phi_src_m.get_value(q) +
+                                  pres_fixed_p*phi_src_p.get_value(q));
+
+        // Centered part of the potential energy flux at the current stage (Phi is continuous)
+        if(potential_energy && potential_energy_implicit) {
+          avg_flux_enthalpy += static_cast<Number>(0.5)*(Ma2_ov_Fr2*phi_m.quadrature_point(q)[dim - 1])*
+                               (phi_rho_fixed_m.get_value(q)*phi_src_m.get_value(q) +
+                                phi_rho_fixed_p.get_value(q)*phi_src_p.get_value(q));
+        }
 
         const auto& flux_num          = a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                                         scalar_product(avg_flux_enthalpy, n_minus);
