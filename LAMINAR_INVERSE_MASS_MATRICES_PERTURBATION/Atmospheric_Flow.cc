@@ -1151,19 +1151,35 @@ void EulerSolver<dim>::output_results(const unsigned step) {
   // through the reference quantities, so that the formula is valid both for dimensional and non-dimensional simulations.
   // Compute also the perturbation of the potential temperature with respect to the background state
   Vec theta_prime(theta_old);
+  const Quadrature<dim> support_points_pressure(fe_pressure.get_unit_support_points());
+  FEValues<dim> fe_values_density(mapping, fe_density, support_points_pressure, update_values);
   for(const auto& cell: dof_handler_pressure.active_cell_iterators()) {
     if(cell->is_locally_owned()) {
       std::vector<types::global_dof_index> dof_indices(fe_pressure.dofs_per_cell);
       cell->get_dof_indices(dof_indices);
+      // Density and background density at the support points of the pressure
+      std::vector<Number> rho_nodes(dof_indices.size()),
+                          rho_bar_nodes(dof_indices.size());
+      if constexpr(EquationData::degree_rho == EquationData::degree_p) {
+        for(unsigned idx = 0; idx < dof_indices.size(); ++idx) {
+          rho_nodes[idx]     = rho_s.front()(dof_indices[idx]);
+          rho_bar_nodes[idx] = rho_bar(dof_indices[idx]);
+        }
+      }
+      else {
+        fe_values_density.reinit(cell->as_dof_handler_iterator(dof_handler_density));
+        fe_values_density.get_function_values(rho_s.front(), rho_nodes);
+        fe_values_density.get_function_values(rho_bar, rho_bar_nodes);
+      }
       for(unsigned idx = 0; idx < dof_indices.size(); ++idx) {
         const auto pres = p_ref*pres_old(dof_indices[idx]);
-        const auto rho  = rho_ref*rho_s.front()(dof_indices[idx]);
+        const auto rho  = rho_ref*rho_nodes[idx];
         const auto T    = pres/(static_cast<Number>(EquationData::R)*rho);
         const auto Pi   = std::pow(pres/static_cast<Number>(EquationData::p0), Gamma);
         theta_old(dof_indices[idx]) = T/Pi;
 
         const auto pres_b = p_ref*pres_bar(dof_indices[idx]);
-        theta_prime(dof_indices[idx]) = T/Pi - pres_b/(static_cast<Number>(EquationData::R)*rho_ref*rho_bar(dof_indices[idx]))/
+        theta_prime(dof_indices[idx]) = T/Pi - pres_b/(static_cast<Number>(EquationData::R)*rho_ref*rho_bar_nodes[idx])/
                                                std::pow(pres_b/static_cast<Number>(EquationData::p0), Gamma);
       }
     }
@@ -1315,6 +1331,7 @@ template<unsigned dim>
 typename EulerSolver<dim>::Number EulerSolver<dim>::compute_max_celerity() const {
   const unsigned n_q_points = quadrature_pressure.size();
   FEValues<dim> fe_values(mapping, fe_pressure, quadrature_pressure, update_values);
+  FEValues<dim> fe_values_density(mapping, fe_density, quadrature_pressure, update_values);
   std::vector<Number> solution_values_pressure(n_q_points),
                       solution_values_density(n_q_points);
 
@@ -1325,7 +1342,8 @@ typename EulerSolver<dim>::Number EulerSolver<dim>::compute_max_celerity() const
     if(cell->is_locally_owned()) {
       fe_values.reinit(cell);
       fe_values.get_function_values(pres_old, solution_values_pressure);
-      fe_values.get_function_values(rho_s.front(), solution_values_density);
+      fe_values_density.reinit(cell->as_dof_handler_iterator(dof_handler_density));
+      fe_values_density.get_function_values(rho_s.front(), solution_values_density);
 
       for(unsigned q = 0; q < n_q_points; ++q) {
         max_local_celerity = std::max(max_local_celerity,
@@ -1380,6 +1398,7 @@ std::array<typename EulerSolver<dim>::Number, dim>
 EulerSolver<dim>::compute_max_C_per_direction() const {
   const unsigned n_q_points = quadrature_pressure.size();
   FEValues<dim> fe_values(mapping, fe_pressure, quadrature_pressure, update_values);
+  FEValues<dim> fe_values_density(mapping, fe_density, quadrature_pressure, update_values);
   std::vector<Number> solution_values_pressure(n_q_points),
                       solution_values_density(n_q_points);
 
@@ -1391,7 +1410,8 @@ EulerSolver<dim>::compute_max_C_per_direction() const {
     if(cell->is_locally_owned()) {
       fe_values.reinit(cell);
       fe_values.get_function_values(pres_old, solution_values_pressure);
-      fe_values.get_function_values(rho_s.front(), solution_values_density);
+      fe_values_density.reinit(cell->as_dof_handler_iterator(dof_handler_density));
+      fe_values_density.get_function_values(rho_s.front(), solution_values_density);
 
       for(unsigned q = 0; q < n_q_points; ++q) {
         auto local_celerity = std::sqrt(gamma*(solution_values_pressure[q]/solution_values_density[q]));
