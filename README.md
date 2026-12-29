@@ -249,13 +249,11 @@ saved separately as `u`, `v` (out-of-plane), and `w`.
 
 ## Additional Modules
 
-- `LAMINAR_INVERSE_MASS_MATRICES`: the main solver without the rotation term, as before its introduction. The systems with
-  the mass matrices are solved with the cellwise inverse, as in the main solver, so that with `rotation_formulation = none`
-  the two solvers implement the same scheme. It is kept for comparison with the main solver.
 - `LAMINAR_ITERATIVE_SOLVERS`: the first implementation of the laminar solver, without the rotation term. The systems with
   the mass matrices of density, velocity and energy are solved with the conjugate gradient method (with a geometric multigrid
   preconditioner for the velocity) instead of the cellwise inverse. It is kept as a reference for the use of iterative
-  solvers for the mass matrices.
+  solvers for the mass matrices and, in particular, for the geometric multigrid preconditioner, which is not available in
+  the main solver.
 - `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`: alternative solver implementation based on a perturbation formulation
   (as described, e.g., in https://www.sciencedirect.com/science/article/abs/pii/S002199911730030X)
   with respect to the hydrostatic background state of the test case. The unknowns are the perturbations of density,
@@ -264,8 +262,6 @@ saved separately as `u`, `v` (out-of-plane), and `w`.
   configurations are vertical slices. The rotation term (formulations `R1` and `R2`, see the section Rotation) acts on the
   velocity perturbation.
 
-Except for `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`, these modules do not include the rotation term.
-
 The solver including turbulent vertical diffusion (with its alternative implementations) is in the branch
 `feature/turbulence`.
 
@@ -273,7 +269,7 @@ The solver including turbulent vertical diffusion (with its alternative implemen
 
 ## Branches
 
-- `master`: release `v2.0.0` (the previous release `v1.0.0` is kept as a tag).
+- `master`: release `v2.0.1` (the previous releases `v1.0.0` and `v2.0.0` are kept as tags).
 - `development`: current development version (the branch `Mesoscale` is kept aligned with it).
 - `feature/conservation`: `development` plus the analysis of the integral quantities (mass, total energy,
   entropy) and the solvers for the mass matrices.

@@ -1918,6 +1918,7 @@ namespace Atmospheric_Flow {
       FEEvaluation_rho  phi_rho_bar(data, EquationData::RHO_INDEX_DOF);
       FEEvaluation_u    phi_u_bar(data, EquationData::U_INDEX_DOF);
       FEEvaluation_pres phi_pres_bar(data, EquationData::P_INDEX_DOF);
+      FEEvaluation_pres phi_pres_prime_fixed(data, EquationData::P_INDEX_DOF);
 
       // Loop over all cells
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
@@ -1933,6 +1934,8 @@ namespace Atmospheric_Flow {
         phi_rho_prime.back().gather_evaluate(src[3*(IMEX_stage - 1)], EvaluationFlags::values);
         phi_u_prime.back().reinit(cell);
         phi_u_prime.back().gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
+        phi_pres_prime_fixed.reinit(cell);
+        phi_pres_prime_fixed.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
 
         phi_rho_bar.reinit(cell);
         phi_rho_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
@@ -1986,6 +1989,12 @@ namespace Atmospheric_Flow {
           // for the pressure, whereas the (known) contribution of the background velocity is kept here
           const auto& rho_prime_for_fixed_s = phi_rho_prime.back().get_value(q);
           const auto& u_prime_fixed_s       = phi_u_prime.back().get_value(q);
+
+          // Enthalpy flux of the background velocity at the current stage. The linear system for the pressure
+          // includes only the enthalpy flux of the velocity perturbation, so that the contribution of the
+          // background velocity, which depends only on the current pressure of the fixed point loop, is added here
+          flux += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                  (inv_Gamma*((pres_bar + phi_pres_prime_fixed.get_value(q))*VerticalSlice::to_mesh_space<dim>(u_bar)));
           if(rotation != Rotation::Formulation::R2) {
             gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                             (Ma2_ov_Fr2*(rho_bar + rho_prime_for_fixed_s)*(u_bar[EquationData::n_comp_u - 1] + u_prime_fixed_s[EquationData::n_comp_u - 1]));
@@ -2229,6 +2238,13 @@ namespace Atmospheric_Flow {
 
           flux_num += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                       (static_cast<Number>(0.5)*lambda_fixed_s*jump_rho_e_prime_fixed_s);
+
+          // Enthalpy flux of the background velocity at the current stage (centered average; the stabilization
+          // at the current stage is the jump of rho*e above)
+          flux_num += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                      scalar_product(static_cast<Number>(0.5)*inv_Gamma*
+                                     ((pres_bar_m + pres_prime_fixed_s_m)*u_bar_m +
+                                      (pres_bar_p + pres_prime_fixed_s_p)*u_bar_p), n_minus);
 
           phi_m.submit_value(-flux_num, q);
           phi_p.submit_value(flux_num, q);
