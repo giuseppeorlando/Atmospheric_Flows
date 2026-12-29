@@ -37,8 +37,9 @@ namespace GalChenMapping {
   constexpr unsigned extra_quadrature_degree = my_ceil(0.5*(EquationData::degree_rho + 3*EquationData::degree_u +
                                                             EquationData::degree_p + degree_mapping +
                                                             ((dim == 3) ? 1 : 0))) -
-                                               EquationData::quadrature_degree; /*!< Extra accuracy for quadratures
-                                                                                     (exact on the first layer) */
+                                               EquationData::quadrature_degree_integrals; /*!< Extra accuracy for quadratures
+                                                                                               (due to the mapping on the
+                                                                                               first layer) */
 
   /**
    * Now we can focus on mappings from reference element to the physical one
