@@ -249,6 +249,7 @@ saved separately as `u`, `v` (out-of-plane), and `w`.
 
 ## Additional Modules
 
+- `Atmospheric_Flow_turbulent.cc` and `turbulent_operator.h`: solver including turbulent vertical diffusion.
 - `LAMINAR_ITERATIVE_SOLVERS`: the first implementation of the laminar solver, without the rotation term. The systems with
   the mass matrices of density, velocity and energy are solved with the conjugate gradient method (with a geometric multigrid
   preconditioner for the velocity) instead of the cellwise inverse. It is kept as a reference for the use of iterative
@@ -261,9 +262,9 @@ saved separately as `u`, `v` (out-of-plane), and `w`.
   computed with the total quantities. As for the main solver, the dimension is fixed at compile time and two-dimensional
   configurations are vertical slices. The rotation term (formulations `R1` and `R2`, see the section Rotation) acts on the
   velocity perturbation.
+- `TURBULENT_INVERSE_MASS_MATRICES`, `TURBULENT_ITERATIVE_SOLVERS`: alternative implementations of the turbulent solver.
 
-The solver including turbulent vertical diffusion (with its alternative implementations) is in the branch
-`feature/turbulence`.
+Except for `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`, these modules do not include the rotation term.
 
 ---
 
