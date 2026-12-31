@@ -107,8 +107,7 @@ namespace Atmospheric_Flow {
 
     /**
      * Setter of the background velocity. The Coriolis force acts on the velocity
-     * relative to the background velocity, i.e. on the velocity perturbation
-     * (only employed by the R2 formulation of the rotation term, see vmult_gravity)
+     * relative to the background velocity
      * @param src background velocity
      */
     void set_background_velocity(const Vec& src);
@@ -191,7 +190,7 @@ namespace Atmospheric_Flow {
      * Action of matrix 'Mg', i.e. work of the gravity and of the Coriolis force at the current stage
      * of the energy equation (only for the R2 formulation of the rotation term)
      * @return dst destination vector
-     * @param src velocity perturbation to which apply the 'gravity' operator in energy equation
+     * @param src velocity to which apply the 'gravity' operator in energy equation
      */
     void vmult_gravity(Vec& dst, const Vec& src) const;
 
@@ -886,10 +885,9 @@ namespace Atmospheric_Flow {
       // (hidden in EquationData for generality)
       FEEvaluation_rho              phi(data, EquationData::RHO_INDEX_DOF);
       std::vector<FEEvaluation_rho> phi_rho_prime(IMEX_stage - 1, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
-      std::vector<FEEvaluation_u>   phi_u_prime(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
+      std::vector<FEEvaluation_u>   phi_u(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
 
       FEEvaluation_rho phi_rho_bar(data, EquationData::RHO_INDEX_DOF);
-      FEEvaluation_u   phi_u_bar(data, EquationData::U_INDEX_DOF);
 
       // Loop over all cells
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
@@ -899,14 +897,12 @@ namespace Atmospheric_Flow {
         for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
           phi_rho_prime[s - 1].reinit(cell);
           phi_rho_prime[s - 1].gather_evaluate(src[2*(s-1)], EvaluationFlags::values);
-          phi_u_prime[s - 1].reinit(cell);
-          phi_u_prime[s - 1].gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
+          phi_u[s - 1].reinit(cell);
+          phi_u[s - 1].gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
         }
 
         phi_rho_bar.reinit(cell);
         phi_rho_bar.gather_evaluate(src[2*(IMEX_stage - 1)], EvaluationFlags::values);
-        phi_u_bar.reinit(cell);
-        phi_u_bar.gather_evaluate(src[2*(IMEX_stage - 1) + 1], EvaluationFlags::values);
 
         phi.reinit(cell);
 
@@ -917,16 +913,15 @@ namespace Atmospheric_Flow {
 
           // Compute background quantities
           const auto& rho_bar = phi_rho_bar.get_value(q);
-          const auto& u_bar   = phi_u_bar.get_value(q);
 
           // Compute the quantities at the previous stages for the flux
           Tensor<1, dim, VectorizedArray<Number>> flux;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             const auto& rho_prime_s = phi_rho_prime[s - 1].get_value(q);
-            const auto& u_prime_s   = phi_u_prime[s - 1].get_value(q);
+            const auto& u_s         = phi_u[s - 1].get_value(q);
 
             flux += a[IMEX_stage - 1][s - 1]*dt*
-                    ((rho_bar + rho_prime_s)*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s));
+                    ((rho_bar + rho_prime_s)*VerticalSlice::to_mesh_space<dim>(u_s));
           }
 
           phi.submit_value(rho_prime_old, q);
@@ -945,24 +940,21 @@ namespace Atmospheric_Flow {
       // We first start by declaring the suitable instances to read the available quantities
       FEEvaluation_rho              phi(data, EquationData::RHO_INDEX_DOF);
       std::vector<FEEvaluation_rho> phi_rho_prime(IMEX_stage - 1, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
-      std::vector<FEEvaluation_u>   phi_u_prime(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
+      std::vector<FEEvaluation_u>   phi_u(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
 
       FEEvaluation_rho phi_rho_bar(data, EquationData::RHO_INDEX_DOF);
-      FEEvaluation_u   phi_u_bar(data, EquationData::U_INDEX_DOF);
 
       // Loop over all cells
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
         for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
           phi_rho_prime[s - 1].reinit(cell);
           phi_rho_prime[s - 1].gather_evaluate(src[2*(s-1)], EvaluationFlags::values);
-          phi_u_prime[s - 1].reinit(cell);
-          phi_u_prime[s - 1].gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
+          phi_u[s - 1].reinit(cell);
+          phi_u[s - 1].gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
         }
 
         phi_rho_bar.reinit(cell);
         phi_rho_bar.gather_evaluate(src[2*(IMEX_stage - 1)], EvaluationFlags::values);
-        phi_u_bar.reinit(cell);
-        phi_u_bar.gather_evaluate(src[2*(IMEX_stage - 1) + 1], EvaluationFlags::values);
 
         phi.reinit(cell);
 
@@ -973,16 +965,15 @@ namespace Atmospheric_Flow {
 
           // Compute background quantities
           const auto& rho_bar = phi_rho_bar.get_value(q);
-          const auto& u_bar   = phi_u_bar.get_value(q);
 
           // Compute the quantities at the previous stages for the flux
           Tensor<1, dim, VectorizedArray<Number>> flux;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             const auto& rho_prime_s = phi_rho_prime[s - 1].get_value(q);
-            const auto& u_prime_s   = phi_u_prime[s - 1].get_value(q);
+            const auto& u_s         = phi_u[s - 1].get_value(q);
 
             flux += b[s - 1]*dt*
-                    ((rho_bar + rho_prime_s)*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s));
+                    ((rho_bar + rho_prime_s)*VerticalSlice::to_mesh_space<dim>(u_s));
           }
 
           phi.submit_value(rho_prime_old, q);
@@ -1016,29 +1007,23 @@ namespace Atmospheric_Flow {
                            phi_p(data, false, EquationData::RHO_INDEX_DOF),
                            phi_rho_prime_m(data, true, EquationData::RHO_INDEX_DOF),
                            phi_rho_prime_p(data, false, EquationData::RHO_INDEX_DOF);
-      FEFaceEvaluation_u   phi_u_prime_m(data, true, EquationData::U_INDEX_DOF),
-                           phi_u_prime_p(data, false, EquationData::U_INDEX_DOF);
+      FEFaceEvaluation_u   phi_u_m(data, true, EquationData::U_INDEX_DOF),
+                           phi_u_p(data, false, EquationData::U_INDEX_DOF);
 
       FEFaceEvaluation_rho phi_rho_bar_m(data, true, EquationData::RHO_INDEX_DOF),
                            phi_rho_bar_p(data, false, EquationData::RHO_INDEX_DOF);
-      FEFaceEvaluation_u   phi_u_bar_m(data, true, EquationData::U_INDEX_DOF),
-                           phi_u_bar_p(data, false, EquationData::U_INDEX_DOF);
 
       // Loop over all internal faces
       for(unsigned face = face_range.first; face < face_range.second; ++face) {
         phi_rho_prime_m.reinit(face);
         phi_rho_prime_p.reinit(face);
-        phi_u_prime_m.reinit(face);
-        phi_u_prime_p.reinit(face);
+        phi_u_m.reinit(face);
+        phi_u_p.reinit(face);
 
         phi_rho_bar_m.reinit(face);
         phi_rho_bar_m.gather_evaluate(src[2*(IMEX_stage - 1)], EvaluationFlags::values);
         phi_rho_bar_p.reinit(face);
         phi_rho_bar_p.gather_evaluate(src[2*(IMEX_stage - 1)], EvaluationFlags::values);
-        phi_u_bar_m.reinit(face);
-        phi_u_bar_m.gather_evaluate(src[2*(IMEX_stage - 1) + 1], EvaluationFlags::values);
-        phi_u_bar_p.reinit(face);
-        phi_u_bar_p.gather_evaluate(src[2*(IMEX_stage - 1) + 1], EvaluationFlags::values);
 
         phi_m.reinit(face);
         phi_p.reinit(face);
@@ -1051,8 +1036,6 @@ namespace Atmospheric_Flow {
           // First, focus on background quantities
           const auto& rho_bar_m = phi_rho_bar_m.get_value(q);
           const auto& rho_bar_p = phi_rho_bar_p.get_value(q);
-          const auto& u_bar_m   = phi_u_bar_m.get_value(q);
-          const auto& u_bar_p   = phi_u_bar_p.get_value(q);
 
           // Compute the quantities at the previous stages
           VectorizedArray<Number> flux_num = make_vectorized_array<Number>(0.0);
@@ -1060,20 +1043,20 @@ namespace Atmospheric_Flow {
             // Retrieve the useful fields
             phi_rho_prime_m.gather_evaluate(src[2*(s-1)], EvaluationFlags::values);
             phi_rho_prime_p.gather_evaluate(src[2*(s-1)], EvaluationFlags::values);
-            phi_u_prime_m.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
-            phi_u_prime_p.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
+            phi_u_m.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
+            phi_u_p.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
 
             const auto& rho_prime_s_m = phi_rho_prime_m.get_value(q);
             const auto& rho_prime_s_p = phi_rho_prime_p.get_value(q);
-            const auto& u_prime_s_m   = phi_u_prime_m.get_value(q);
-            const auto& u_prime_s_p   = phi_u_prime_p.get_value(q);
+            const auto& u_s_m         = phi_u_m.get_value(q);
+            const auto& u_s_p         = phi_u_p.get_value(q);
 
             // Compute the numerical flux
             flux_num += a[IMEX_stage - 1][s - 1]*dt*
                         num_flux.numerical_flux_continuity(rho_bar_m + rho_prime_s_m,
-                                                           u_bar_m + u_prime_s_m,
+                                                           u_s_m,
                                                            rho_bar_p + rho_prime_s_p,
-                                                           u_bar_p + u_prime_s_p,
+                                                           u_s_p,
                                                            n_minus);
           }
 
@@ -1092,29 +1075,23 @@ namespace Atmospheric_Flow {
                            phi_p(data, false, EquationData::RHO_INDEX_DOF),
                            phi_rho_prime_m(data, true, EquationData::RHO_INDEX_DOF),
                            phi_rho_prime_p(data, false, EquationData::RHO_INDEX_DOF);
-      FEFaceEvaluation_u   phi_u_prime_m(data, true, EquationData::U_INDEX_DOF),
-                           phi_u_prime_p(data, false, EquationData::U_INDEX_DOF);
+      FEFaceEvaluation_u   phi_u_m(data, true, EquationData::U_INDEX_DOF),
+                           phi_u_p(data, false, EquationData::U_INDEX_DOF);
 
       FEFaceEvaluation_rho phi_rho_bar_m(data, true, EquationData::RHO_INDEX_DOF),
                            phi_rho_bar_p(data, false, EquationData::RHO_INDEX_DOF);
-      FEFaceEvaluation_u   phi_u_bar_m(data, true, EquationData::U_INDEX_DOF),
-                           phi_u_bar_p(data, false, EquationData::U_INDEX_DOF);
 
       // Loop over all internal faces
       for(unsigned face = face_range.first; face < face_range.second; ++face) {
         phi_rho_prime_m.reinit(face);
         phi_rho_prime_p.reinit(face);
-        phi_u_prime_m.reinit(face);
-        phi_u_prime_p.reinit(face);
+        phi_u_m.reinit(face);
+        phi_u_p.reinit(face);
 
         phi_rho_bar_m.reinit(face);
         phi_rho_bar_m.gather_evaluate(src[2*(IMEX_stage - 1)], EvaluationFlags::values);
         phi_rho_bar_p.reinit(face);
         phi_rho_bar_p.gather_evaluate(src[2*(IMEX_stage - 1)], EvaluationFlags::values);
-        phi_u_bar_m.reinit(face);
-        phi_u_bar_m.gather_evaluate(src[2*(IMEX_stage - 1) + 1], EvaluationFlags::values);
-        phi_u_bar_p.reinit(face);
-        phi_u_bar_p.gather_evaluate(src[2*(IMEX_stage - 1) + 1], EvaluationFlags::values);
 
         phi_m.reinit(face);
         phi_p.reinit(face);
@@ -1126,8 +1103,6 @@ namespace Atmospheric_Flow {
           // First, focus on background quantities
           const auto& rho_bar_m = phi_rho_bar_m.get_value(q);
           const auto& rho_bar_p = phi_rho_bar_p.get_value(q);
-          const auto& u_bar_m   = phi_u_bar_m.get_value(q);
-          const auto& u_bar_p   = phi_u_bar_p.get_value(q);
 
           // Compute the quantities at the previous stages
           VectorizedArray<Number> flux_num = make_vectorized_array<Number>(0.0);
@@ -1135,20 +1110,20 @@ namespace Atmospheric_Flow {
             // Retrieve the useful fields
             phi_rho_prime_m.gather_evaluate(src[2*(s-1)], EvaluationFlags::values);
             phi_rho_prime_p.gather_evaluate(src[2*(s-1)], EvaluationFlags::values);
-            phi_u_prime_m.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
-            phi_u_prime_p.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
+            phi_u_m.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
+            phi_u_p.gather_evaluate(src[2*(s-1) + 1], EvaluationFlags::values);
 
             const auto& rho_prime_s_m = phi_rho_prime_m.get_value(q);
             const auto& rho_prime_s_p = phi_rho_prime_p.get_value(q);
-            const auto& u_prime_s_m   = phi_u_prime_m.get_value(q);
-            const auto& u_prime_s_p   = phi_u_prime_p.get_value(q);
+            const auto& u_s_m         = phi_u_m.get_value(q);
+            const auto& u_s_p         = phi_u_p.get_value(q);
 
             // Compute the numerical_flux
             flux_num += b[s - 1]*dt*
                         num_flux.numerical_flux_continuity(rho_bar_m + rho_prime_s_m,
-                                                           u_bar_m + u_prime_s_m,
+                                                           u_s_m,
                                                            rho_bar_p + rho_prime_s_p,
-                                                           u_bar_p + u_prime_s_p,
+                                                           u_s_p,
                                                            n_minus);
           }
 
@@ -1238,21 +1213,21 @@ namespace Atmospheric_Flow {
     if(IMEX_stage <= n_stages) {
       // We first start by declaring the suitable instances to read the available quantities
       FEEvaluation_u                 phi(data, EquationData::U_INDEX_DOF);
-      std::vector<FEEvaluation_u>    phi_u_prime(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
+      std::vector<FEEvaluation_u>    phi_u(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
       std::vector<FEEvaluation_pres> phi_pres_prime(IMEX_stage - 1, FEEvaluation_pres(data, EquationData::P_INDEX_DOF));
       std::vector<FEEvaluation_rho>  phi_rho_prime(IMEX_stage, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
 
       FEEvaluation_rho phi_rho_bar(data, EquationData::RHO_INDEX_DOF);
-      FEEvaluation_u   phi_u_bar(data, EquationData::U_INDEX_DOF);
-      FEEvaluation_u   phi_u_prime_fixed(data, EquationData::U_INDEX_DOF);
+      FEEvaluation_u   phi_u_bar(data, EquationData::U_INDEX_DOF),
+                       phi_u_fixed(data, EquationData::U_INDEX_DOF);
 
       // Loop over all cells
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
         for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
           phi_rho_prime[s - 1].reinit(cell);
           phi_rho_prime[s - 1].gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
-          phi_u_prime[s - 1].reinit(cell);
-          phi_u_prime[s - 1].gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+          phi_u[s - 1].reinit(cell);
+          phi_u[s - 1].gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
           phi_pres_prime[s - 1].reinit(cell);
           phi_pres_prime[s - 1].gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
         }
@@ -1261,13 +1236,16 @@ namespace Atmospheric_Flow {
 
         phi_rho_bar.reinit(cell);
         phi_rho_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
-        phi_u_bar.reinit(cell);
-        phi_u_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
 
-        // Read the current velocity perturbation of the fixed point loop (only for the R1 formulation)
+        // Read the background velocity and, for the R1 formulation, the current velocity
+        // of the fixed point loop (only in presence of rotation)
+        if(rotation != Rotation::Formulation::none) {
+          phi_u_bar.reinit(cell);
+          phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+        }
         if(rotation == Rotation::Formulation::R1) {
-          phi_u_prime_fixed.reinit(cell);
-          phi_u_prime_fixed.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
+          phi_u_fixed.reinit(cell);
+          phi_u_fixed.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
         }
 
         phi.reinit(cell);
@@ -1277,33 +1255,32 @@ namespace Atmospheric_Flow {
           // Compute the density and the velocity fluctuations at the previous step (always necessary).
           // Notice that this is ok because of ESDIRK method.
           const auto& rho_prime_old = phi_rho_prime.front().get_value(q);
-          const auto& u_prime_old   = phi_u_prime.front().get_value(q);
+          const auto& u_old         = phi_u.front().get_value(q);
 
           // Compute background quantities
           const auto& rho_bar = phi_rho_bar.get_value(q);
-          const auto& u_bar   = phi_u_bar.get_value(q);
 
           // Compute the quantities at the previous stages
           Tensor<2, EquationData::n_comp_u, VectorizedArray<Number>> flux;
           Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> gravity_term;
           Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> rotation_term;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
-            const auto& u_prime_s = phi_u_prime[s - 1].get_value(q);
+            const auto& u_s = phi_u[s - 1].get_value(q);
 
             const auto& p_prime_s_times_identity = phi_pres_prime[s - 1].get_value(q)*identity;
 
             const auto& rho_prime_s = phi_rho_prime[s - 1].get_value(q);
 
-            flux += a[IMEX_stage - 1][s - 1]*dt*((rho_bar + rho_prime_s)*outer_product(u_bar + u_prime_s, u_bar + u_prime_s)) +
+            flux += a[IMEX_stage - 1][s - 1]*dt*((rho_bar + rho_prime_s)*outer_product(u_s, u_s)) +
                     a_tilde[IMEX_stage - 1][s - 1]*dt*(inv_Ma2*p_prime_s_times_identity);
 
             gravity_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
                             (inv_Fr2*rho_prime_s*e_k);
 
-            // The Coriolis force acts on the velocity relative to the background velocity, i.e. on u'
+            // The Coriolis force acts on the velocity relative to the background velocity
             if(rotation != Rotation::Formulation::none) {
               rotation_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
-                               Rotation::coriolis_term(rho_bar + rho_prime_s, u_prime_s, inv_Ro);
+                               Rotation::coriolis_term(rho_bar + rho_prime_s, u_s - phi_u_bar.get_value(q), inv_Ro);
             }
           }
 
@@ -1311,16 +1288,20 @@ namespace Atmospheric_Flow {
           const auto& rho_prime_s = phi_rho_prime.back().get_value(q);
           gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*(inv_Fr2*rho_prime_s*e_k);
 
-          // Add last contribution of the rotation term. For the R1 formulation, the current velocity perturbation
-          // is taken from the fixed point loop. For the R2 formulation, the Coriolis force at the current stage
-          // is included in the linear system for the pressure (it acts only on the velocity perturbation and,
-          // therefore, there is no known contribution of the background velocity)
+          // Add last contribution of the rotation term. For the R1 formulation, the current velocity
+          // is taken from the fixed point loop. For the R2 formulation, the part acting on the current velocity
+          // is included in the linear system for the pressure, whereas the known contribution of the
+          // background velocity is added here
           if(rotation == Rotation::Formulation::R1) {
             rotation_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                             Rotation::coriolis_term(rho_bar + rho_prime_s, phi_u_prime_fixed.get_value(q), inv_Ro);
+                             Rotation::coriolis_term(rho_bar + rho_prime_s, phi_u_fixed.get_value(q) - phi_u_bar.get_value(q), inv_Ro);
+          }
+          else if(rotation == Rotation::Formulation::R2) {
+            rotation_term -= a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
+                             Rotation::coriolis_term(rho_bar + rho_prime_s, phi_u_bar.get_value(q), inv_Ro);
           }
 
-          phi.submit_value((rho_bar + rho_prime_old)*u_prime_old + (rho_prime_old - rho_prime_s)*u_bar - gravity_term - rotation_term, q);
+          phi.submit_value((rho_bar + rho_prime_old)*u_old - gravity_term - rotation_term, q);
           phi.submit_gradient(VerticalSlice::to_mesh_space<dim>(flux), q);
         }
 
@@ -1331,7 +1312,7 @@ namespace Atmospheric_Flow {
     else {
       // We first start by declaring the suitable instances to read the available quantities
       FEEvaluation_u                 phi(data, EquationData::U_INDEX_DOF);
-      std::vector<FEEvaluation_u>    phi_u_prime(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
+      std::vector<FEEvaluation_u>    phi_u(IMEX_stage - 1, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
       std::vector<FEEvaluation_pres> phi_pres_prime(IMEX_stage - 1, FEEvaluation_pres(data, EquationData::P_INDEX_DOF));
       std::vector<FEEvaluation_rho>  phi_rho_prime(IMEX_stage, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
 
@@ -1343,8 +1324,8 @@ namespace Atmospheric_Flow {
         for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
           phi_rho_prime[s - 1].reinit(cell);
           phi_rho_prime[s - 1].gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
-          phi_u_prime[s - 1].reinit(cell);
-          phi_u_prime[s - 1].gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+          phi_u[s - 1].reinit(cell);
+          phi_u[s - 1].gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
           phi_pres_prime[s - 1].reinit(cell);
           phi_pres_prime[s - 1].gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
         }
@@ -1353,8 +1334,12 @@ namespace Atmospheric_Flow {
 
         phi_rho_bar.reinit(cell);
         phi_rho_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
-        phi_u_bar.reinit(cell);
-        phi_u_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
+
+        // Read the background velocity (only in presence of rotation)
+        if(rotation != Rotation::Formulation::none) {
+          phi_u_bar.reinit(cell);
+          phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+        }
 
         phi.reinit(cell);
 
@@ -1363,24 +1348,23 @@ namespace Atmospheric_Flow {
           // Compute the density and the velocity fluctuations at the previous step (always necessary).
           // Notice that this is ok because of ESDIRK method
           const auto& rho_prime_old = phi_rho_prime.front().get_value(q);
-          const auto& u_prime_old   = phi_u_prime.front().get_value(q);
+          const auto& u_old         = phi_u.front().get_value(q);
 
           // Compute background quantities
           const auto& rho_bar = phi_rho_bar.get_value(q);
-          const auto& u_bar   = phi_u_bar.get_value(q);
 
           // Compute the quantities at the previous stages
           Tensor<2, EquationData::n_comp_u, VectorizedArray<Number>> flux;
           Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> gravity_term;
           Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> rotation_term;
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
-            const auto& u_prime_s = phi_u_prime[s - 1].get_value(q);
+            const auto& u_s = phi_u[s - 1].get_value(q);
 
             const auto& p_prime_s_times_identity = phi_pres_prime[s - 1].get_value(q)*identity;
 
             const auto& rho_prime_s = phi_rho_prime[s - 1].get_value(q);
 
-            flux += b[s - 1]*dt*((rho_bar + rho_prime_s)*outer_product(u_bar + u_prime_s, u_bar + u_prime_s)) +
+            flux += b[s - 1]*dt*((rho_bar + rho_prime_s)*outer_product(u_s, u_s)) +
                     b_tilde[s - 1]*dt*(inv_Ma2*p_prime_s_times_identity);
 
             gravity_term += b_tilde[s - 1]*dt*
@@ -1388,13 +1372,11 @@ namespace Atmospheric_Flow {
 
             if(rotation != Rotation::Formulation::none) {
               rotation_term += b_tilde[s - 1]*dt*
-                               Rotation::coriolis_term(rho_bar + rho_prime_s, u_prime_s, inv_Ro);
+                               Rotation::coriolis_term(rho_bar + rho_prime_s, u_s - phi_u_bar.get_value(q), inv_Ro);
             }
           }
 
-          const auto& rho_prime_curr = phi_rho_prime.back().get_value(q);
-
-          phi.submit_value((rho_bar + rho_prime_old)*u_prime_old + (rho_prime_old - rho_prime_curr)*u_bar - gravity_term - rotation_term, q);
+          phi.submit_value((rho_bar + rho_prime_old)*u_old - gravity_term - rotation_term, q);
           phi.submit_gradient(VerticalSlice::to_mesh_space<dim>(flux), q);
         }
 
@@ -1421,8 +1403,8 @@ namespace Atmospheric_Flow {
       // We first start by declaring the suitable instances to read the available quantities
       FEFaceEvaluation_u    phi_m(data, true, EquationData::U_INDEX_DOF),
                             phi_p(data, false, EquationData::U_INDEX_DOF),
-                            phi_u_prime_m(data, true, EquationData::U_INDEX_DOF),
-                            phi_u_prime_p(data, false, EquationData::U_INDEX_DOF);
+                            phi_u_m(data, true, EquationData::U_INDEX_DOF),
+                            phi_u_p(data, false, EquationData::U_INDEX_DOF);
       FEFaceEvaluation_pres phi_pres_prime_m(data, true, EquationData::P_INDEX_DOF),
                             phi_pres_prime_p(data, false, EquationData::P_INDEX_DOF);
       FEFaceEvaluation_rho  phi_rho_prime_m(data, true, EquationData::RHO_INDEX_DOF),
@@ -1430,15 +1412,13 @@ namespace Atmospheric_Flow {
 
       FEFaceEvaluation_rho phi_rho_bar_m(data, true, EquationData::RHO_INDEX_DOF),
                            phi_rho_bar_p(data, false, EquationData::RHO_INDEX_DOF);
-      FEFaceEvaluation_u   phi_u_bar_m(data, true, EquationData::U_INDEX_DOF),
-                           phi_u_bar_p(data, false, EquationData::U_INDEX_DOF);
 
       // Loop over all internal faces
       for(unsigned face = face_range.first; face < face_range.second; ++face) {
         phi_rho_prime_m.reinit(face);
         phi_rho_prime_p.reinit(face);
-        phi_u_prime_m.reinit(face);
-        phi_u_prime_p.reinit(face);
+        phi_u_m.reinit(face);
+        phi_u_p.reinit(face);
         phi_pres_prime_m.reinit(face);
         phi_pres_prime_p.reinit(face);
 
@@ -1446,10 +1426,6 @@ namespace Atmospheric_Flow {
         phi_rho_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
         phi_rho_bar_p.reinit(face);
         phi_rho_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
-        phi_u_bar_m.reinit(face);
-        phi_u_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
-        phi_u_bar_p.reinit(face);
-        phi_u_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
 
         phi_m.reinit(face);
         phi_p.reinit(face);
@@ -1461,8 +1437,6 @@ namespace Atmospheric_Flow {
           // First, focus on background quantities
           const auto& rho_bar_m = phi_rho_bar_m.get_value(q);
           const auto& rho_bar_p = phi_rho_bar_p.get_value(q);
-          const auto& u_bar_m   = phi_u_bar_m.get_value(q);
-          const auto& u_bar_p   = phi_u_bar_p.get_value(q);
 
           // Compute the quantities at the previous stages
           Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> flux_num;
@@ -1470,24 +1444,24 @@ namespace Atmospheric_Flow {
             // Retrieve the useful fields
             phi_rho_prime_m.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
             phi_rho_prime_p.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
-            phi_u_prime_m.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
-            phi_u_prime_p.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+            phi_u_m.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+            phi_u_p.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
             phi_pres_prime_m.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
             phi_pres_prime_p.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
 
             const auto& rho_prime_s_m  = phi_rho_prime_m.get_value(q);
             const auto& rho_prime_s_p  = phi_rho_prime_p.get_value(q);
-            const auto& u_prime_s_m    = phi_u_prime_m.get_value(q);
-            const auto& u_prime_s_p    = phi_u_prime_p.get_value(q);
+            const auto& u_s_m          = phi_u_m.get_value(q);
+            const auto& u_s_p          = phi_u_p.get_value(q);
             const auto& pres_prime_s_m = phi_pres_prime_m.get_value(q);
             const auto& pres_prime_s_p = phi_pres_prime_p.get_value(q);
 
             // Compute the numerical flux
             flux_num += a[IMEX_stage - 1][s - 1]*dt*
                         num_flux.numerical_flux_momentum_explicit(rho_bar_m + rho_prime_s_m,
-                                                                  u_bar_m + u_prime_s_m,
+                                                                  u_s_m,
                                                                   rho_bar_p + rho_prime_s_p,
-                                                                  u_bar_p + u_prime_s_p,
+                                                                  u_s_p,
                                                                   n_minus)
                       + a_tilde[IMEX_stage - 1][s - 1]*dt*
                         num_flux.numerical_flux_momentum_implicit(pres_prime_s_m,
@@ -1508,8 +1482,8 @@ namespace Atmospheric_Flow {
       // We first start by declaring the suitable instances to read the available quantities
       FEFaceEvaluation_u    phi_m(data, true, EquationData::U_INDEX_DOF),
                             phi_p(data, false, EquationData::U_INDEX_DOF),
-                            phi_u_prime_m(data, true, EquationData::U_INDEX_DOF),
-                            phi_u_prime_p(data, false, EquationData::U_INDEX_DOF);
+                            phi_u_m(data, true, EquationData::U_INDEX_DOF),
+                            phi_u_p(data, false, EquationData::U_INDEX_DOF);
       FEFaceEvaluation_pres phi_pres_prime_m(data, true, EquationData::P_INDEX_DOF),
                             phi_pres_prime_p(data, false, EquationData::P_INDEX_DOF);
       FEFaceEvaluation_rho  phi_rho_prime_m(data, true, EquationData::RHO_INDEX_DOF),
@@ -1517,15 +1491,13 @@ namespace Atmospheric_Flow {
 
       FEFaceEvaluation_rho phi_rho_bar_m(data, true, EquationData::RHO_INDEX_DOF),
                            phi_rho_bar_p(data, false, EquationData::RHO_INDEX_DOF);
-      FEFaceEvaluation_u   phi_u_bar_m(data, true, EquationData::U_INDEX_DOF),
-                           phi_u_bar_p(data, false, EquationData::U_INDEX_DOF);
 
       // Loop over all internal faces
       for(unsigned face = face_range.first; face < face_range.second; ++face) {
         phi_rho_prime_m.reinit(face);
         phi_rho_prime_p.reinit(face);
-        phi_u_prime_m.reinit(face);
-        phi_u_prime_p.reinit(face);
+        phi_u_m.reinit(face);
+        phi_u_p.reinit(face);
         phi_pres_prime_m.reinit(face);
         phi_pres_prime_p.reinit(face);
 
@@ -1533,10 +1505,6 @@ namespace Atmospheric_Flow {
         phi_rho_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
         phi_rho_bar_p.reinit(face);
         phi_rho_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
-        phi_u_bar_m.reinit(face);
-        phi_u_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
-        phi_u_bar_p.reinit(face);
-        phi_u_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
 
         phi_m.reinit(face);
         phi_p.reinit(face);
@@ -1548,8 +1516,6 @@ namespace Atmospheric_Flow {
           // First, focus on background quantities
           const auto& rho_bar_m = phi_rho_bar_m.get_value(q);
           const auto& rho_bar_p = phi_rho_bar_p.get_value(q);
-          const auto& u_bar_m   = phi_u_bar_m.get_value(q);
-          const auto& u_bar_p   = phi_u_bar_p.get_value(q);
 
           // Compute the quantities at the previous stages
           Tensor<1, EquationData::n_comp_u, VectorizedArray<Number>> flux_num;
@@ -1557,24 +1523,24 @@ namespace Atmospheric_Flow {
             // Retrieve the useful fields
             phi_rho_prime_m.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
             phi_rho_prime_p.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
-            phi_u_prime_m.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
-            phi_u_prime_p.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+            phi_u_m.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+            phi_u_p.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
             phi_pres_prime_m.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
             phi_pres_prime_p.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
 
             const auto& rho_prime_s_m  = phi_rho_prime_m.get_value(q);
             const auto& rho_prime_s_p  = phi_rho_prime_p.get_value(q);
-            const auto& u_prime_s_m    = phi_u_prime_m.get_value(q);
-            const auto& u_prime_s_p    = phi_u_prime_p.get_value(q);
+            const auto& u_s_m          = phi_u_m.get_value(q);
+            const auto& u_s_p          = phi_u_p.get_value(q);
             const auto& pres_prime_s_m = phi_pres_prime_m.get_value(q);
             const auto& pres_prime_s_p = phi_pres_prime_p.get_value(q);
 
             // Compute the numerical flux
             flux_num += b[s - 1]*dt*
                         num_flux.numerical_flux_momentum_explicit(rho_bar_m + rho_prime_s_m,
-                                                                  u_bar_m + u_prime_s_m,
+                                                                  u_s_m,
                                                                   rho_bar_p + rho_prime_s_p,
-                                                                  u_bar_p + u_prime_s_p,
+                                                                  u_s_p,
                                                                   n_minus)
                       + b_tilde[s - 1]*dt*
                         num_flux.numerical_flux_momentum_implicit(pres_prime_s_m,
@@ -1695,6 +1661,9 @@ namespace Atmospheric_Flow {
                      n_q_points_1d, n_q_points_1d_boundary,
                      Vec>::
   vmult_rhs_momentum(Vec& dst, const std::vector<Vec>& src) const {
+    // In presence of rotation, the background velocity has to be set
+    AssertThrow(rotation == Rotation::Formulation::none || u_bar.size() > 0,
+                ExcMessage("Background velocity not set. Call 'set_background_velocity' first."));
     for(unsigned d = 0; d < src.size(); ++d) {
       src[d].update_ghost_values();
     }
@@ -1912,37 +1881,38 @@ namespace Atmospheric_Flow {
       // We first start by declaring the suitable instances to read the available quantities
       FEEvaluation_pres              phi(data, EquationData::P_INDEX_DOF);
       std::vector<FEEvaluation_pres> phi_pres_prime(IMEX_stage - 1, FEEvaluation_pres(data, EquationData::P_INDEX_DOF));
-      std::vector<FEEvaluation_u>    phi_u_prime(IMEX_stage, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
+      std::vector<FEEvaluation_u>    phi_u(IMEX_stage, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
       std::vector<FEEvaluation_rho>  phi_rho_prime(IMEX_stage, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
 
       FEEvaluation_rho  phi_rho_bar(data, EquationData::RHO_INDEX_DOF);
-      FEEvaluation_u    phi_u_bar(data, EquationData::U_INDEX_DOF);
       FEEvaluation_pres phi_pres_bar(data, EquationData::P_INDEX_DOF);
-      FEEvaluation_pres phi_pres_prime_fixed(data, EquationData::P_INDEX_DOF);
+      FEEvaluation_u    phi_u_bar(data, EquationData::U_INDEX_DOF);
 
       // Loop over all cells
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
         for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
           phi_rho_prime[s - 1].reinit(cell);
           phi_rho_prime[s - 1].gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
-          phi_u_prime[s - 1].reinit(cell);
-          phi_u_prime[s - 1].gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+          phi_u[s - 1].reinit(cell);
+          phi_u[s - 1].gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
           phi_pres_prime[s - 1].reinit(cell);
           phi_pres_prime[s - 1].gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
         }
         phi_rho_prime.back().reinit(cell);
         phi_rho_prime.back().gather_evaluate(src[3*(IMEX_stage - 1)], EvaluationFlags::values);
-        phi_u_prime.back().reinit(cell);
-        phi_u_prime.back().gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
-        phi_pres_prime_fixed.reinit(cell);
-        phi_pres_prime_fixed.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
+        phi_u.back().reinit(cell);
+        phi_u.back().gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
 
         phi_rho_bar.reinit(cell);
         phi_rho_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
-        phi_u_bar.reinit(cell);
-        phi_u_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 4], EvaluationFlags::values);
         phi_pres_bar.reinit(cell);
-        phi_pres_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 5], EvaluationFlags::values);
+        phi_pres_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 4], EvaluationFlags::values);
+
+        // Read the background velocity (only in presence of rotation)
+        if(rotation != Rotation::Formulation::none) {
+          phi_u_bar.reinit(cell);
+          phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+        }
 
         phi.reinit(cell);
 
@@ -1951,12 +1921,11 @@ namespace Atmospheric_Flow {
           // Compute the quantities at the previous step (always necessary).
           // Notice that this is ok because of ESDIRK method
           const auto& rho_prime_old  = phi_rho_prime.front().get_value(q);
-          const auto& u_prime_old    = phi_u_prime.front().get_value(q);
+          const auto& u_old          = phi_u.front().get_value(q);
           const auto& pres_prime_old = phi_pres_prime.front().get_value(q);
 
           // Compute background quantities
           const auto& rho_bar  = phi_rho_bar.get_value(q);
-          const auto& u_bar    = phi_u_bar.get_value(q);
           const auto& pres_bar = phi_pres_bar.get_value(q);
 
           // Compute the quantities at the previous stages
@@ -1965,60 +1934,49 @@ namespace Atmospheric_Flow {
           VectorizedArray<Number> rotation_term = make_vectorized_array<Number>(0.0);
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             const auto& rho_prime_s  = phi_rho_prime[s - 1].get_value(q);
-            const auto& u_prime_s    = phi_u_prime[s - 1].get_value(q);
+            const auto& u_s          = phi_u[s - 1].get_value(q);
             const auto& pres_prime_s = phi_pres_prime[s - 1].get_value(q);
 
             flux += a[IMEX_stage - 1][s - 1]*dt*
                     ((rho_bar + rho_prime_s)*
-                     (static_cast<Number>(0.5)*Ma2*scalar_product(u_bar + u_prime_s, u_bar + u_prime_s))*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s))
+                     (static_cast<Number>(0.5)*Ma2*scalar_product(u_s, u_s))*VerticalSlice::to_mesh_space<dim>(u_s))
                   + a_tilde[IMEX_stage - 1][s - 1]*dt*
-                    (inv_Gamma*((pres_bar + pres_prime_s)*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s)));
+                    (inv_Gamma*((pres_bar + pres_prime_s)*VerticalSlice::to_mesh_space<dim>(u_s)));
 
             gravity_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
-                            (Ma2_ov_Fr2*(rho_bar + rho_prime_s)*(u_bar[EquationData::n_comp_u - 1] + u_prime_s[EquationData::n_comp_u - 1]));
+                            (Ma2_ov_Fr2*(rho_bar + rho_prime_s)*u_s[EquationData::n_comp_u - 1]);
 
             if(rotation != Rotation::Formulation::none) {
               rotation_term += a_tilde[IMEX_stage - 1][s - 1]*dt*
-                               (Ma2*scalar_product(u_bar + u_prime_s, Rotation::coriolis_term(rho_bar + rho_prime_s, u_prime_s, inv_Ro)));
+                               (Ma2*scalar_product(u_s, Rotation::coriolis_term(rho_bar + rho_prime_s, u_s - phi_u_bar.get_value(q), inv_Ro)));
             }
           }
 
           // We assign to the rhs the contribution due to kinetic energy in the fixed point loop.
           // Add last contribution of the gravity term (implicit treatment). For the R2 formulation
-          // of the rotation term, the contribution of the velocity perturbation is included in the linear system
-          // for the pressure, whereas the (known) contribution of the background velocity is kept here
+          // of the rotation term, this contribution is included in the linear system for the pressure
           const auto& rho_prime_for_fixed_s = phi_rho_prime.back().get_value(q);
-          const auto& u_prime_fixed_s       = phi_u_prime.back().get_value(q);
-
-          // Enthalpy flux of the background velocity at the current stage. The linear system for the pressure
-          // includes only the enthalpy flux of the velocity perturbation, so that the contribution of the
-          // background velocity, which depends only on the current pressure of the fixed point loop, is added here
-          flux += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                  (inv_Gamma*((pres_bar + phi_pres_prime_fixed.get_value(q))*VerticalSlice::to_mesh_space<dim>(u_bar)));
+          const auto& u_fixed_s             = phi_u.back().get_value(q);
           if(rotation != Rotation::Formulation::R2) {
             gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                            (Ma2_ov_Fr2*(rho_bar + rho_prime_for_fixed_s)*(u_bar[EquationData::n_comp_u - 1] + u_prime_fixed_s[EquationData::n_comp_u - 1]));
-          }
-          else {
-            gravity_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                            (Ma2_ov_Fr2*(rho_bar + rho_prime_for_fixed_s)*u_bar[EquationData::n_comp_u - 1]);
+                            (Ma2_ov_Fr2*(rho_bar + rho_prime_for_fixed_s)*u_fixed_s[EquationData::n_comp_u - 1]);
           }
 
           // Add last contribution of the work of the Coriolis force. For the R1 formulation, the current velocity
-          // perturbation is taken from the fixed point loop. For the R2 formulation, this contribution is included
-          // in the linear system for the pressure together with the gravity term (it is linear in the velocity
-          // perturbation, since u'.(k x u') = 0, so that the work reduces to (1/Ro)*rho*u'.(k x u_bar))
+          // is taken from the fixed point loop. For the R2 formulation, this contribution is included in the linear
+          // system for the pressure together with the gravity term (it is linear in the current velocity,
+          // since u.(k x u) = 0, so that the work reduces to (1/Ro)*rho*u.(k x u_bar))
           if(rotation == Rotation::Formulation::R1) {
             rotation_term += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                             (Ma2*scalar_product(u_bar + u_prime_fixed_s,
-                                                 Rotation::coriolis_term(rho_bar + rho_prime_for_fixed_s, u_prime_fixed_s, inv_Ro)));
+                             (Ma2*scalar_product(u_fixed_s,
+                                                 Rotation::coriolis_term(rho_bar + rho_prime_for_fixed_s, u_fixed_s - phi_u_bar.get_value(q), inv_Ro)));
           }
 
           phi.submit_value(inv_gamma_m1*pres_prime_old +
                            (rho_bar + rho_prime_old)*
-                           (static_cast<Number>(0.5)*Ma2*scalar_product(u_bar + u_prime_old, u_bar + u_prime_old)) -
+                           (static_cast<Number>(0.5)*Ma2*scalar_product(u_old, u_old)) -
                            (rho_bar + rho_prime_for_fixed_s)*
-                           (static_cast<Number>(0.5)*Ma2*scalar_product(u_bar + u_prime_fixed_s, u_bar + u_prime_fixed_s)) -
+                           (static_cast<Number>(0.5)*Ma2*scalar_product(u_fixed_s, u_fixed_s)) -
                            gravity_term - rotation_term, q);
           phi.submit_gradient(flux, q);
         }
@@ -2030,34 +1988,38 @@ namespace Atmospheric_Flow {
       // We first start by declaring the suitable instances to read the available quantities
       FEEvaluation_pres              phi(data, EquationData::P_INDEX_DOF);
       std::vector<FEEvaluation_pres> phi_pres_prime(IMEX_stage - 1, FEEvaluation_pres(data, EquationData::P_INDEX_DOF));
-      std::vector<FEEvaluation_u>    phi_u_prime(IMEX_stage, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
+      std::vector<FEEvaluation_u>    phi_u(IMEX_stage, FEEvaluation_u(data, EquationData::U_INDEX_DOF));
       std::vector<FEEvaluation_rho>  phi_rho_prime(IMEX_stage, FEEvaluation_rho(data, EquationData::RHO_INDEX_DOF));
 
       FEEvaluation_rho  phi_rho_bar(data, EquationData::RHO_INDEX_DOF);
-      FEEvaluation_u    phi_u_bar(data, EquationData::U_INDEX_DOF);
       FEEvaluation_pres phi_pres_bar(data, EquationData::P_INDEX_DOF);
+      FEEvaluation_u    phi_u_bar(data, EquationData::U_INDEX_DOF);
 
       // Loop over all cells
       for(unsigned cell = cell_range.first; cell < cell_range.second; ++cell) {
         for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
           phi_rho_prime[s - 1].reinit(cell);
           phi_rho_prime[s - 1].gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
-          phi_u_prime[s - 1].reinit(cell);
-          phi_u_prime[s - 1].gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+          phi_u[s - 1].reinit(cell);
+          phi_u[s - 1].gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
           phi_pres_prime[s - 1].reinit(cell);
           phi_pres_prime[s - 1].gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
         }
         phi_rho_prime.back().reinit(cell);
         phi_rho_prime.back().gather_evaluate(src[3*(IMEX_stage - 1)], EvaluationFlags::values);
-        phi_u_prime.back().reinit(cell);
-        phi_u_prime.back().gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
+        phi_u.back().reinit(cell);
+        phi_u.back().gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
 
         phi_rho_bar.reinit(cell);
         phi_rho_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
-        phi_u_bar.reinit(cell);
-        phi_u_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
         phi_pres_bar.reinit(cell);
-        phi_pres_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 4], EvaluationFlags::values);
+        phi_pres_bar.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
+
+        // Read the background velocity (only in presence of rotation)
+        if(rotation != Rotation::Formulation::none) {
+          phi_u_bar.reinit(cell);
+          phi_u_bar.gather_evaluate(u_bar, EvaluationFlags::values);
+        }
 
         phi.reinit(cell);
 
@@ -2066,12 +2028,11 @@ namespace Atmospheric_Flow {
           // Compute the quantities at the previous step (always necessary).
           // Notice that this is ok because of ESDIRK method
           const auto& rho_prime_old  = phi_rho_prime.front().get_value(q);
-          const auto& u_prime_old    = phi_u_prime.front().get_value(q);
+          const auto& u_old          = phi_u.front().get_value(q);
           const auto& pres_prime_old = phi_pres_prime.front().get_value(q);
 
           // Compute background quantities
           const auto& rho_bar  = phi_rho_bar.get_value(q);
-          const auto& u_bar    = phi_u_bar.get_value(q);
           const auto& pres_bar = phi_pres_bar.get_value(q);
 
           // Compute the quantities at the previous stages
@@ -2080,33 +2041,33 @@ namespace Atmospheric_Flow {
           VectorizedArray<Number> rotation_term = make_vectorized_array<Number>(0.0);
           for(unsigned s = 1; s <= IMEX_stage - 1; ++s) {
             const auto& rho_prime_s  = phi_rho_prime[s - 1].get_value(q);
-            const auto& u_prime_s    = phi_u_prime[s - 1].get_value(q);
+            const auto& u_s          = phi_u[s - 1].get_value(q);
             const auto& pres_prime_s = phi_pres_prime[s - 1].get_value(q);
 
             flux += b[s - 1]*dt*
                     ((rho_bar + rho_prime_s)*
-                     (static_cast<Number>(0.5)*Ma2*scalar_product(u_bar + u_prime_s, u_bar + u_prime_s))*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s))
+                     (static_cast<Number>(0.5)*Ma2*scalar_product(u_s, u_s))*VerticalSlice::to_mesh_space<dim>(u_s))
                   + b_tilde[s - 1]*dt*
-                    (inv_Gamma*((pres_bar + pres_prime_s)*VerticalSlice::to_mesh_space<dim>(u_bar + u_prime_s)));
+                    (inv_Gamma*((pres_bar + pres_prime_s)*VerticalSlice::to_mesh_space<dim>(u_s)));
 
             gravity_term += b_tilde[s - 1]*dt*
-                            (Ma2_ov_Fr2*(rho_bar + rho_prime_s)*(u_bar[EquationData::n_comp_u - 1] + u_prime_s[EquationData::n_comp_u - 1]));
+                            (Ma2_ov_Fr2*(rho_bar + rho_prime_s)*u_s[EquationData::n_comp_u - 1]);
 
             if(rotation != Rotation::Formulation::none) {
               rotation_term += b_tilde[s - 1]*dt*
-                               (Ma2*scalar_product(u_bar + u_prime_s, Rotation::coriolis_term(rho_bar + rho_prime_s, u_prime_s, inv_Ro)));
+                               (Ma2*scalar_product(u_s, Rotation::coriolis_term(rho_bar + rho_prime_s, u_s - phi_u_bar.get_value(q), inv_Ro)));
             }
           }
 
           // We assign to the rhs the contribution due to the (already updated) kinetic energy
           const auto& rho_prime_curr = phi_rho_prime.back().get_value(q);
-          const auto& u_prime_curr   = phi_u_prime.back().get_value(q);
+          const auto& u_curr         = phi_u.back().get_value(q);
 
           phi.submit_value(inv_gamma_m1*pres_prime_old +
                            (rho_bar + rho_prime_old)*
-                           (static_cast<Number>(0.5)*Ma2*scalar_product(u_bar + u_prime_old, u_bar + u_prime_old)) -
+                           (static_cast<Number>(0.5)*Ma2*scalar_product(u_old, u_old)) -
                            (rho_bar + rho_prime_curr)*
-                           (static_cast<Number>(0.5)*Ma2*scalar_product(u_bar + u_prime_curr, u_bar + u_prime_curr)) -
+                           (static_cast<Number>(0.5)*Ma2*scalar_product(u_curr, u_curr)) -
                            gravity_term - rotation_term, q);
           phi.submit_gradient(flux, q);
         }
@@ -2137,15 +2098,13 @@ namespace Atmospheric_Flow {
                             phi_p(data, false, EquationData::P_INDEX_DOF),
                             phi_pres_prime_m(data, true, EquationData::P_INDEX_DOF),
                             phi_pres_prime_p(data, false, EquationData::P_INDEX_DOF);
-      FEFaceEvaluation_u    phi_u_prime_m(data, true, EquationData::U_INDEX_DOF),
-                            phi_u_prime_p(data, false, EquationData::U_INDEX_DOF);
+      FEFaceEvaluation_u    phi_u_m(data, true, EquationData::U_INDEX_DOF),
+                            phi_u_p(data, false, EquationData::U_INDEX_DOF);
       FEFaceEvaluation_rho  phi_rho_prime_m(data, true, EquationData::RHO_INDEX_DOF),
                             phi_rho_prime_p(data, false, EquationData::RHO_INDEX_DOF);
 
       FEFaceEvaluation_rho  phi_rho_bar_m(data, true, EquationData::RHO_INDEX_DOF),
                             phi_rho_bar_p(data, false, EquationData::RHO_INDEX_DOF);
-      FEFaceEvaluation_u    phi_u_bar_m(data, true, EquationData::U_INDEX_DOF),
-                            phi_u_bar_p(data, false, EquationData::U_INDEX_DOF);
       FEFaceEvaluation_pres phi_pres_bar_m(data, true, EquationData::P_INDEX_DOF),
                             phi_pres_bar_p(data, false, EquationData::P_INDEX_DOF);
 
@@ -2153,8 +2112,8 @@ namespace Atmospheric_Flow {
       for(unsigned face = face_range.first; face < face_range.second; ++face) {
         phi_rho_prime_m.reinit(face);
         phi_rho_prime_p.reinit(face);
-        phi_u_prime_m.reinit(face);
-        phi_u_prime_p.reinit(face);
+        phi_u_m.reinit(face);
+        phi_u_p.reinit(face);
         phi_pres_prime_m.reinit(face);
         phi_pres_prime_p.reinit(face);
 
@@ -2162,14 +2121,10 @@ namespace Atmospheric_Flow {
         phi_rho_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
         phi_rho_bar_p.reinit(face);
         phi_rho_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
-        phi_u_bar_m.reinit(face);
-        phi_u_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 4], EvaluationFlags::values);
-        phi_u_bar_p.reinit(face);
-        phi_u_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 4], EvaluationFlags::values);
         phi_pres_bar_m.reinit(face);
-        phi_pres_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 5], EvaluationFlags::values);
+        phi_pres_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 4], EvaluationFlags::values);
         phi_pres_bar_p.reinit(face);
-        phi_pres_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 5], EvaluationFlags::values);
+        phi_pres_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 4], EvaluationFlags::values);
 
         phi_m.reinit(face);
         phi_p.reinit(face);
@@ -2181,8 +2136,6 @@ namespace Atmospheric_Flow {
           // First, focus on background quantities
           const auto& rho_bar_m  = phi_rho_bar_m.get_value(q);
           const auto& rho_bar_p  = phi_rho_bar_p.get_value(q);
-          const auto& u_bar_m    = phi_u_bar_m.get_value(q);
-          const auto& u_bar_p    = phi_u_bar_p.get_value(q);
           const auto& pres_bar_m = phi_pres_bar_m.get_value(q);
           const auto& pres_bar_p = phi_pres_bar_p.get_value(q);
 
@@ -2192,59 +2145,52 @@ namespace Atmospheric_Flow {
             // Retrieve the useful fields
             phi_rho_prime_m.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
             phi_rho_prime_p.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
-            phi_u_prime_m.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
-            phi_u_prime_p.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+            phi_u_m.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+            phi_u_p.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
             phi_pres_prime_m.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
             phi_pres_prime_p.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
 
             const auto& rho_prime_s_m  = phi_rho_prime_m.get_value(q);
             const auto& rho_prime_s_p  = phi_rho_prime_p.get_value(q);
-            const auto& u_prime_s_m    = phi_u_prime_m.get_value(q);
-            const auto& u_prime_s_p    = phi_u_prime_p.get_value(q);
+            const auto& u_s_m          = phi_u_m.get_value(q);
+            const auto& u_s_p          = phi_u_p.get_value(q);
             const auto& pres_prime_s_m = phi_pres_prime_m.get_value(q);
             const auto& pres_prime_s_p = phi_pres_prime_p.get_value(q);
 
             // Compute the numerical flux
             flux_num += a[IMEX_stage - 1][s - 1]*dt*
                         num_flux.numerical_flux_energy_explicit(rho_bar_m + rho_prime_s_m,
-                                                                u_bar_m + u_prime_s_m,
+                                                                u_s_m,
                                                                 rho_bar_p + rho_prime_s_p,
-                                                                u_bar_p + u_prime_s_p,
+                                                                u_s_p,
                                                                 n_minus)
                       + a_tilde[IMEX_stage - 1][s - 1]*dt*
-                        num_flux.numerical_flux_energy_implicit(u_bar_m + u_prime_s_m,
+                        num_flux.numerical_flux_energy_implicit(u_s_m,
                                                                 pres_bar_m + pres_prime_s_m,
-                                                                u_bar_p + u_prime_s_p,
+                                                                u_s_p,
                                                                 pres_bar_p + pres_prime_s_p,
                                                                 n_minus);
           }
 
           // Compute the contribution at the current stage
-          phi_u_prime_m.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
-          phi_u_prime_p.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
+          phi_u_m.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
+          phi_u_p.gather_evaluate(src[3*(IMEX_stage - 1) + 1], EvaluationFlags::values);
           phi_pres_prime_m.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
           phi_pres_prime_p.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
 
-          const auto& u_prime_fixed_s_m    = phi_u_prime_m.get_value(q);
-          const auto& u_prime_fixed_s_p    = phi_u_prime_p.get_value(q);
+          const auto& u_fixed_s_m          = phi_u_m.get_value(q);
+          const auto& u_fixed_s_p          = phi_u_p.get_value(q);
           const auto& pres_prime_fixed_s_m = phi_pres_prime_m.get_value(q);
           const auto& pres_prime_fixed_s_p = phi_pres_prime_p.get_value(q);
 
           // Compute the stabilization term
-          const auto& lambda_fixed_s = num_flux.compute_lambda(u_bar_m + u_prime_fixed_s_m,
-                                                               u_bar_p + u_prime_fixed_s_p,
+          const auto& lambda_fixed_s = num_flux.compute_lambda(u_fixed_s_m,
+                                                               u_fixed_s_p,
                                                                n_minus);
           const auto& jump_rho_e_prime_fixed_s = inv_gamma_m1*(pres_prime_fixed_s_m - pres_prime_fixed_s_p);
 
           flux_num += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
                       (static_cast<Number>(0.5)*lambda_fixed_s*jump_rho_e_prime_fixed_s);
-
-          // Enthalpy flux of the background velocity at the current stage (centered average; the stabilization
-          // at the current stage is the jump of rho*e above)
-          flux_num += a_tilde[IMEX_stage - 1][IMEX_stage - 1]*dt*
-                      scalar_product(static_cast<Number>(0.5)*inv_Gamma*
-                                     ((pres_bar_m + pres_prime_fixed_s_m)*u_bar_m +
-                                      (pres_bar_p + pres_prime_fixed_s_p)*u_bar_p), n_minus);
 
           phi_m.submit_value(-flux_num, q);
           phi_p.submit_value(flux_num, q);
@@ -2261,15 +2207,13 @@ namespace Atmospheric_Flow {
                             phi_p(data, false, EquationData::P_INDEX_DOF),
                             phi_pres_prime_m(data, true, EquationData::P_INDEX_DOF),
                             phi_pres_prime_p(data, false, EquationData::P_INDEX_DOF);
-      FEFaceEvaluation_u    phi_u_prime_m(data, true, EquationData::U_INDEX_DOF),
-                            phi_u_prime_p(data, false, EquationData::U_INDEX_DOF);
+      FEFaceEvaluation_u    phi_u_m(data, true, EquationData::U_INDEX_DOF),
+                            phi_u_p(data, false, EquationData::U_INDEX_DOF);
       FEFaceEvaluation_rho  phi_rho_prime_m(data, true, EquationData::RHO_INDEX_DOF),
                             phi_rho_prime_p(data, false, EquationData::RHO_INDEX_DOF);
 
       FEFaceEvaluation_rho  phi_rho_bar_m(data, true, EquationData::RHO_INDEX_DOF),
                             phi_rho_bar_p(data, false, EquationData::RHO_INDEX_DOF);
-      FEFaceEvaluation_u    phi_u_bar_m(data, true, EquationData::U_INDEX_DOF),
-                            phi_u_bar_p(data, false, EquationData::U_INDEX_DOF);
       FEFaceEvaluation_pres phi_pres_bar_m(data, true, EquationData::P_INDEX_DOF),
                             phi_pres_bar_p(data, false, EquationData::P_INDEX_DOF);
 
@@ -2277,8 +2221,8 @@ namespace Atmospheric_Flow {
       for(unsigned face = face_range.first; face < face_range.second; ++face) {
         phi_rho_prime_m.reinit(face);
         phi_rho_prime_p.reinit(face);
-        phi_u_prime_m.reinit(face);
-        phi_u_prime_p.reinit(face);
+        phi_u_m.reinit(face);
+        phi_u_p.reinit(face);
         phi_pres_prime_m.reinit(face);
         phi_pres_prime_p.reinit(face);
 
@@ -2286,14 +2230,10 @@ namespace Atmospheric_Flow {
         phi_rho_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
         phi_rho_bar_p.reinit(face);
         phi_rho_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 2], EvaluationFlags::values);
-        phi_u_bar_m.reinit(face);
-        phi_u_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
-        phi_u_bar_p.reinit(face);
-        phi_u_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
         phi_pres_bar_m.reinit(face);
-        phi_pres_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 4], EvaluationFlags::values);
+        phi_pres_bar_m.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
         phi_pres_bar_p.reinit(face);
-        phi_pres_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 4], EvaluationFlags::values);
+        phi_pres_bar_p.gather_evaluate(src[3*(IMEX_stage - 1) + 3], EvaluationFlags::values);
 
         phi_m.reinit(face);
         phi_p.reinit(face);
@@ -2305,8 +2245,6 @@ namespace Atmospheric_Flow {
           // First, focus on background quantities
           const auto& rho_bar_m  = phi_rho_bar_m.get_value(q);
           const auto& rho_bar_p  = phi_rho_bar_p.get_value(q);
-          const auto& u_bar_m    = phi_u_bar_m.get_value(q);
-          const auto& u_bar_p    = phi_u_bar_p.get_value(q);
           const auto& pres_bar_m = phi_pres_bar_m.get_value(q);
           const auto& pres_bar_p = phi_pres_bar_p.get_value(q);
 
@@ -2316,29 +2254,29 @@ namespace Atmospheric_Flow {
             // Retrieve the useful fields
             phi_rho_prime_m.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
             phi_rho_prime_p.gather_evaluate(src[3*(s-1)], EvaluationFlags::values);
-            phi_u_prime_m.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
-            phi_u_prime_p.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+            phi_u_m.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
+            phi_u_p.gather_evaluate(src[3*(s-1) + 1], EvaluationFlags::values);
             phi_pres_prime_m.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
             phi_pres_prime_p.gather_evaluate(src[3*(s-1) + 2], EvaluationFlags::values);
 
             const auto& rho_prime_s_m  = phi_rho_prime_m.get_value(q);
             const auto& rho_prime_s_p  = phi_rho_prime_p.get_value(q);
-            const auto& u_prime_s_m    = phi_u_prime_m.get_value(q);
-            const auto& u_prime_s_p    = phi_u_prime_p.get_value(q);
+            const auto& u_s_m          = phi_u_m.get_value(q);
+            const auto& u_s_p          = phi_u_p.get_value(q);
             const auto& pres_prime_s_m = phi_pres_prime_m.get_value(q);
             const auto& pres_prime_s_p = phi_pres_prime_p.get_value(q);
 
             // Compute the numerical flux
             flux_num += b[s - 1]*dt*
                         num_flux.numerical_flux_energy_explicit(rho_bar_m + rho_prime_s_m,
-                                                                u_bar_m + u_prime_s_m,
+                                                                u_s_m,
                                                                 rho_bar_p + rho_prime_s_p,
-                                                                u_bar_p + u_prime_s_p,
+                                                                u_s_p,
                                                                 n_minus)
                       + b_tilde[s - 1]*dt*
-                        num_flux.numerical_flux_energy_implicit(u_bar_m + u_prime_s_m,
+                        num_flux.numerical_flux_energy_implicit(u_s_m,
                                                                 pres_bar_m + pres_prime_s_m,
-                                                                u_bar_p + u_prime_s_p,
+                                                                u_s_p,
                                                                 pres_bar_p + pres_prime_s_p,
                                                                 n_minus);
           }
@@ -2678,10 +2616,7 @@ namespace Atmospheric_Flow {
   // of the rotation term, the work of the Coriolis force at the current stage is also included.
   // Since u.(k x u) = 0, the work of the Coriolis force acting on u - u_bar reduces to (1/Ro)*rho*u.(k x u_bar),
   // which is linear in the current velocity. As for the gravity, whose work is -(Ma^2/Fr^2)*rho*w, the work
-  // is moved to the left-hand side and, therefore, it appears with changed sign.
-  // In the perturbation formulation, 'src' is the velocity perturbation u'. Since u_bar.(k x u_bar) = 0,
-  // the work of the Coriolis force is the same with u or u' and the contribution of the background velocity
-  // to the gravity term is kept in the rhs (see assemble_rhs_cell_term_energy)
+  // is moved to the left-hand side and, therefore, it appears with changed sign
   //
   template<unsigned dim,
            unsigned fe_degree_u, unsigned fe_degree_rho, unsigned fe_degree_p,
