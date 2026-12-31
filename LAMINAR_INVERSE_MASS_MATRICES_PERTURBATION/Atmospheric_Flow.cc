@@ -147,9 +147,9 @@ protected:
 
   // Variables for the velocity
   Vec u_old;
-  std::vector<Vec> u_prime_s;
-  Vec u_prime_fixed;
-  Vec rhs_u_prime;
+  std::vector<Vec> u_s;
+  Vec u_fixed;
+  Vec rhs_u;
 
   // Variables for the pressure
   Vec pres_old;
@@ -313,9 +313,9 @@ private:
   Vector<Number> Linfty_error_per_cell_pres; /*!< Auxiliary vector to verify convergence of the fixed point loop */
 
   Vec rhs_momentum,
-      rhs_u_prime_precomputed,
+      rhs_u_precomputed,
       rhs_pres_precomputed,
-      extra_rhs_u_prime; /*!< Auxiliary vectors for the Schur complement */
+      extra_rhs_u; /*!< Auxiliary vectors for the Schur complement */
 
   Number Ma;     /*!< Mach number for post-processing */
   Number inv_Ma; /*!< Inverse Mach number for post-processing */
@@ -383,7 +383,7 @@ EulerSolver<dim>::EulerSolver(RunTimeParameters::Data_Storage& data,
   quadrature_pressure(EquationData::degree_p + 1),
   rho_s(n_stages + 1),
   rho_prime_s(n_stages + 1),
-  u_prime_s(n_stages + 1),
+  u_s(n_stages + 1),
   pres_prime_s(n_stages),
   dof_handlers(EquationData::n_vars),
   constraints(EquationData::n_vars),
@@ -648,11 +648,11 @@ void EulerSolver<dim>::setup_dofs() {
 
   // Initialize the variables related to the velocity
   matrix_free_storage->initialize_dof_vector(u_old, EquationData::U_INDEX_DOF);
-  for(std::size_t idx = 0; idx < u_prime_s.size(); ++idx) {
-    matrix_free_storage->initialize_dof_vector(u_prime_s[idx], EquationData::U_INDEX_DOF);
+  for(std::size_t idx = 0; idx < u_s.size(); ++idx) {
+    matrix_free_storage->initialize_dof_vector(u_s[idx], EquationData::U_INDEX_DOF);
   }
-  matrix_free_storage->initialize_dof_vector(u_prime_fixed, EquationData::U_INDEX_DOF);
-  matrix_free_storage->initialize_dof_vector(rhs_u_prime, EquationData::U_INDEX_DOF);
+  matrix_free_storage->initialize_dof_vector(u_fixed, EquationData::U_INDEX_DOF);
+  matrix_free_storage->initialize_dof_vector(rhs_u, EquationData::U_INDEX_DOF);
 
   // Initialize the variables related to the pressure
   matrix_free_storage->initialize_dof_vector(pres_old, EquationData::P_INDEX_DOF);
@@ -678,10 +678,10 @@ void EulerSolver<dim>::setup_dofs() {
 
   // Initialize the auxiliary variable for the Schur complement
   matrix_free_storage->initialize_dof_vector(rhs_momentum, EquationData::U_INDEX_DOF);
-  matrix_free_storage->initialize_dof_vector(rhs_u_prime_precomputed, EquationData::U_INDEX_DOF);
-  rhs_u_prime_precomputed = 0;
+  matrix_free_storage->initialize_dof_vector(rhs_u_precomputed, EquationData::U_INDEX_DOF);
+  rhs_u_precomputed = 0;
   matrix_free_storage->initialize_dof_vector(rhs_pres_precomputed, EquationData::P_INDEX_DOF);
-  matrix_free_storage->initialize_dof_vector(extra_rhs_u_prime, EquationData::U_INDEX_DOF);
+  matrix_free_storage->initialize_dof_vector(extra_rhs_u, EquationData::U_INDEX_DOF);
 
   // Initialize the variables related to the damping layers (only if the
   // test case actually provides mountain_data; otherwise these vectors
@@ -863,8 +863,7 @@ void EulerSolver<dim>::initialize() {
   // Initialize density, velocity, and pressure perturbations
   rho_prime_s.front().equ(static_cast<Number>(1.0), rho_s.front());
   rho_prime_s.front().add(static_cast<Number>(-1.0), rho_bar);
-  u_prime_s.front().equ(static_cast<Number>(1.0), u_old);
-  u_prime_s.front().add(static_cast<Number>(-1.0), u_bar);
+  u_s.front().equ(static_cast<Number>(1.0), u_old);
   pres_prime_s.front().equ(static_cast<Number>(1.0), pres_old);
   pres_prime_s.front().add(static_cast<Number>(-1.0), pres_bar);
 }
@@ -891,10 +890,9 @@ void EulerSolver<dim>::update_density() {
   std::vector<Vec> vectors_rhs_density_equation;
   for(unsigned idx_s = 0; idx_s < IMEX_stage - 1; ++idx_s) {
     vectors_rhs_density_equation.push_back(rho_prime_s[idx_s]);
-    vectors_rhs_density_equation.push_back(u_prime_s[idx_s]);
+    vectors_rhs_density_equation.push_back(u_s[idx_s]);
   }
   vectors_rhs_density_equation.push_back(rho_bar);
-  vectors_rhs_density_equation.push_back(u_bar);
 
   euler_matrix.vmult_rhs_density(rhs_rho_prime, vectors_rhs_density_equation);
 
@@ -921,24 +919,23 @@ void EulerSolver<dim>::precompute_rhs_pressure() {
   std::vector<Vec> vectors_rhs_momentum_equation;
   for(unsigned idx_s = 0; idx_s < IMEX_stage - 1; ++idx_s) {
     vectors_rhs_momentum_equation.push_back(rho_prime_s[idx_s]);
-    vectors_rhs_momentum_equation.push_back(u_prime_s[idx_s]);
+    vectors_rhs_momentum_equation.push_back(u_s[idx_s]);
     vectors_rhs_momentum_equation.push_back(pres_prime_s[idx_s]);
   }
   vectors_rhs_momentum_equation.push_back(rho_prime_s[IMEX_stage - 1]);
   vectors_rhs_momentum_equation.push_back(rho_bar);
-  vectors_rhs_momentum_equation.push_back(u_bar);
   if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R1) {
-    vectors_rhs_momentum_equation.push_back(u_prime_fixed);
+    vectors_rhs_momentum_equation.push_back(u_fixed);
   }
 
   euler_matrix.vmult_rhs_momentum(rhs_momentum, vectors_rhs_momentum_equation);
 
   // 'Solve' to compute first contribution to rhs. For the R2 formulation of the rotation term,
   // the Coriolis force at the current stage is included through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}
-  euler_matrix.vmult(rhs_u_prime_precomputed, rhs_momentum);
+  euler_matrix.vmult(rhs_u_precomputed, rhs_momentum);
   if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R2) {
-    const Vec rhs_u_prime_precomputed_no_rotation(rhs_u_prime_precomputed);
-    euler_matrix.vmult_inverse_rotation(rhs_u_prime_precomputed, rhs_u_prime_precomputed_no_rotation);
+    const Vec rhs_u_precomputed_no_rotation(rhs_u_precomputed);
+    euler_matrix.vmult_inverse_rotation(rhs_u_precomputed, rhs_u_precomputed_no_rotation);
   }
 }
 
@@ -957,21 +954,20 @@ void EulerSolver<dim>::pressure_fixed_point() {
   std::vector<Vec> vectors_rhs_energy_equation;
   for(unsigned idx_s = 0; idx_s < IMEX_stage - 1; ++idx_s) {
     vectors_rhs_energy_equation.push_back(rho_prime_s[idx_s]);
-    vectors_rhs_energy_equation.push_back(u_prime_s[idx_s]);
+    vectors_rhs_energy_equation.push_back(u_s[idx_s]);
     vectors_rhs_energy_equation.push_back(pres_prime_s[idx_s]);
   }
   vectors_rhs_energy_equation.push_back(rho_prime_s[IMEX_stage - 1]);
-  vectors_rhs_energy_equation.push_back(u_prime_fixed);
+  vectors_rhs_energy_equation.push_back(u_fixed);
   vectors_rhs_energy_equation.push_back(pres_prime_fixed);
   vectors_rhs_energy_equation.push_back(rho_bar);
-  vectors_rhs_energy_equation.push_back(u_bar);
   vectors_rhs_energy_equation.push_back(pres_bar);
 
   euler_matrix.vmult_rhs_energy(rhs_pres, vectors_rhs_energy_equation);
 
   // Perform matrix-vector multiplication with enthalpy matrix (which changes over time)
   euler_matrix.set_pres_fixed(pres_fixed); // Set the current pressure for the fixed point loop to the operator
-  euler_matrix.vmult_enthalpy(rhs_pres_precomputed, rhs_u_prime_precomputed);
+  euler_matrix.vmult_enthalpy(rhs_pres_precomputed, rhs_u_precomputed);
 
   // Conclude computation of rhs for pressure fixed point
   rhs_pres.add(static_cast<Number>(-1.0), rhs_pres_precomputed);
@@ -979,7 +975,7 @@ void EulerSolver<dim>::pressure_fixed_point() {
   // For the R2 formulation of the rotation term, also the work of the gravity and of the Coriolis force
   // in the energy equation at the current stage is included in the linear system
   if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R2) {
-    euler_matrix.vmult_gravity(rhs_pres_precomputed, rhs_u_prime_precomputed);
+    euler_matrix.vmult_gravity(rhs_pres_precomputed, rhs_u_precomputed);
     rhs_pres.add(static_cast<Number>(-1.0), rhs_pres_precomputed);
   }
 
@@ -1050,35 +1046,34 @@ void EulerSolver<dim>::update_velocity() {
 
   // Compute the rhs
   if(IMEX_stage <= n_stages) {
-    rhs_u_prime.equ(static_cast<Number>(1.0), rhs_momentum);
-    euler_matrix.vmult_pressure(extra_rhs_u_prime, pres_prime_fixed);
-    rhs_u_prime.add(static_cast<Number>(-1.0), extra_rhs_u_prime);
+    rhs_u.equ(static_cast<Number>(1.0), rhs_momentum);
+    euler_matrix.vmult_pressure(extra_rhs_u, pres_prime_fixed);
+    rhs_u.add(static_cast<Number>(-1.0), extra_rhs_u);
   }
   else {
     std::vector<Vec> vectors_rhs_momentum_equation;
     for(unsigned idx_s = 0; idx_s < IMEX_stage - 1; ++idx_s) {
       vectors_rhs_momentum_equation.push_back(rho_prime_s[idx_s]);
-      vectors_rhs_momentum_equation.push_back(u_prime_s[idx_s]);
+      vectors_rhs_momentum_equation.push_back(u_s[idx_s]);
       vectors_rhs_momentum_equation.push_back(pres_prime_s[idx_s]);
     }
     vectors_rhs_momentum_equation.push_back(rho_prime_s.back());
     vectors_rhs_momentum_equation.push_back(rho_bar);
-    vectors_rhs_momentum_equation.push_back(u_bar);
 
-    euler_matrix.vmult_rhs_momentum(rhs_u_prime, vectors_rhs_momentum_equation);
+    euler_matrix.vmult_rhs_momentum(rhs_u, vectors_rhs_momentum_equation);
   }
 
   // 'Solve' the system for the velocity. For the R2 formulation of the rotation term,
   // the Coriolis force at the current stage is included through (A + R)^{-1} = (I + beta J)^{-1} A^{-1}
   if(IMEX_stage <= n_stages) {
-    euler_matrix.vmult(u_prime_fixed, rhs_u_prime);
+    euler_matrix.vmult(u_fixed, rhs_u);
     if(euler_matrix.get_rotation_formulation() == Rotation::Formulation::R2) {
-      const Vec u_prime_fixed_no_rotation(u_prime_fixed);
-      euler_matrix.vmult_inverse_rotation(u_prime_fixed, u_prime_fixed_no_rotation);
+      const Vec u_fixed_no_rotation(u_fixed);
+      euler_matrix.vmult_inverse_rotation(u_fixed, u_fixed_no_rotation);
     }
   }
   else {
-    euler_matrix.vmult(u_prime_s.back(), rhs_u_prime);
+    euler_matrix.vmult(u_s.back(), rhs_u);
   }
 }
 
@@ -1099,13 +1094,12 @@ void EulerSolver<dim>::update_pressure() {
   std::vector<Vec> vectors_rhs_energy_equation;
   for(unsigned idx_s = 0; idx_s < IMEX_stage - 1; ++idx_s) {
     vectors_rhs_energy_equation.push_back(rho_prime_s[idx_s]);
-    vectors_rhs_energy_equation.push_back(u_prime_s[idx_s]);
+    vectors_rhs_energy_equation.push_back(u_s[idx_s]);
     vectors_rhs_energy_equation.push_back(pres_prime_s[idx_s]);
   }
   vectors_rhs_energy_equation.push_back(rho_prime_s.back());
-  vectors_rhs_energy_equation.push_back(u_prime_s.back());
+  vectors_rhs_energy_equation.push_back(u_s.back());
   vectors_rhs_energy_equation.push_back(rho_bar);
-  vectors_rhs_energy_equation.push_back(u_bar);
   vectors_rhs_energy_equation.push_back(pres_bar);
 
   euler_matrix.vmult_rhs_energy(rhs_pres, vectors_rhs_energy_equation);
@@ -1192,12 +1186,17 @@ void EulerSolver<dim>::output_results(const unsigned step) {
   // Save perturbations
   rho_prime_s.front().update_ghost_values();
   data_out.add_data_vector(dof_handler_density, rho_prime_s.front(), "rho_prime", {DataComponentInterpretation::component_is_scalar});
-  u_prime_s.front().update_ghost_values();
+  // The velocity unknown is the total velocity: save the perturbation u - u_bar
+  Vec u_prime;
+  matrix_free_storage->initialize_dof_vector(u_prime, EquationData::U_INDEX_DOF);
+  u_prime.equ(static_cast<Number>(1.0), u_s.front());
+  u_prime.add(static_cast<Number>(-1.0), u_bar);
+  u_prime.update_ghost_values();
   const auto velocity_names_base = velocity_names;
   for(unsigned i = 0; i < velocity_names.size(); ++i) {
     velocity_names[i] = velocity_names_base[i] + "_prime";
   }
-  data_out.add_data_vector(dof_handler_velocity, u_prime_s.front(), velocity_names, component_interpretation_velocity);
+  data_out.add_data_vector(dof_handler_velocity, u_prime, velocity_names, component_interpretation_velocity);
   pres_prime_s.front().update_ghost_values();
   data_out.add_data_vector(dof_handler_pressure, pres_prime_s.front(), "p_prime", {DataComponentInterpretation::component_is_scalar});
 
@@ -1261,7 +1260,7 @@ void EulerSolver<dim>::output_results(const unsigned step) {
   pres_old.zero_out_ghost_values();
   theta_old.zero_out_ghost_values();
   rho_prime_s.front().zero_out_ghost_values();
-  u_prime_s.front().zero_out_ghost_values();
+  u_s.front().zero_out_ghost_values();
   pres_prime_s.front().zero_out_ghost_values();
 }
 
@@ -1526,12 +1525,12 @@ void EulerSolver<dim>::run(const bool verbose,
       pres_prime_fixed.equ(static_cast<Number>(1.0), pres_prime_s[IMEX_stage - 2]);
       pres_fixed.equ(static_cast<Number>(1.0), pres_bar);
       pres_fixed.add(static_cast<Number>(1.0), pres_prime_fixed);
-      u_prime_fixed.equ(static_cast<Number>(1.0), u_prime_s[IMEX_stage - 2]);
+      u_fixed.equ(static_cast<Number>(1.0), u_s[IMEX_stage - 2]);
       const auto iter = perform_fixed_point_loop();
       tot_fixed_point_iters += (iter + 1);
       // Assign the fields after the fixed point loop
       pres_prime_s[IMEX_stage - 1].equ(static_cast<Number>(1.0), pres_prime_fixed);
-      u_prime_s[IMEX_stage - 1].equ(static_cast<Number>(1.0), u_prime_fixed);
+      u_s[IMEX_stage - 1].equ(static_cast<Number>(1.0), u_fixed);
     }
 
     // Final stage of RK scheme to update
@@ -1554,8 +1553,7 @@ void EulerSolver<dim>::run(const bool verbose,
     // Update before applying damping layer (if meaningful)
     // or before ending the time step
     rho_s.front().equ(static_cast<Number>(1.0), rho_s.back());
-    u_old.equ(static_cast<Number>(1.0), u_bar);
-    u_old.add(static_cast<Number>(1.0), u_prime_s.back());
+    u_old.equ(static_cast<Number>(1.0), u_s.back());
     pres_old.equ(static_cast<Number>(1.0), pres_bar);
     pres_old.add(static_cast<Number>(1.0), pres_prime_s.front());
 
@@ -1609,8 +1607,7 @@ void EulerSolver<dim>::run(const bool verbose,
     // Update density, velocity, and pressure perturbations for the next step
     rho_prime_s.front().equ(static_cast<Number>(1.0), rho_s.front());
     rho_prime_s.front().add(static_cast<Number>(-1.0), rho_bar);
-    u_prime_s.front().equ(static_cast<Number>(1.0), u_old);
-    u_prime_s.front().add(static_cast<Number>(-1.0), u_bar);
+    u_s.front().equ(static_cast<Number>(1.0), u_old);
     pres_prime_s.front().equ(static_cast<Number>(1.0), pres_old);
     pres_prime_s.front().add(static_cast<Number>(-1.0), pres_bar);
 
