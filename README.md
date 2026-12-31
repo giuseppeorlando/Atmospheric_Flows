@@ -257,11 +257,11 @@ saved separately as `u`, `v` (out-of-plane), and `w`.
   the main solver.
 - `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`: alternative solver implementation based on a perturbation formulation
   (as described, e.g., in https://www.sciencedirect.com/science/article/abs/pii/S002199911730030X)
-  with respect to the hydrostatic background state of the test case. The unknowns are the perturbations of density,
-  velocity and pressure; the hydrostatic balance is removed analytically from the momentum equation, whereas the fluxes are
-  computed with the total quantities. As for the main solver, the dimension is fixed at compile time and two-dimensional
-  configurations are vertical slices. The rotation term (formulations `R1` and `R2`, see the section Rotation) acts on the
-  velocity perturbation.
+  with respect to the hydrostatic background state of the test case. The unknowns are the perturbations of density and
+  pressure and the total velocity; the hydrostatic balance is removed analytically from the momentum equation, whereas the
+  fluxes are computed with the total quantities. As for the main solver, the dimension is fixed at compile time and
+  two-dimensional configurations are vertical slices. The rotation term (formulations `R1` and `R2`, see the section
+  Rotation) acts on the difference between the velocity and the background velocity, which appears only in this term.
 - `TURBULENT_INVERSE_MASS_MATRICES`, `TURBULENT_ITERATIVE_SOLVERS`: alternative implementations of the turbulent solver.
 
 Except for `LAMINAR_INVERSE_MASS_MATRICES_PERTURBATION`, these modules do not include the rotation term.
